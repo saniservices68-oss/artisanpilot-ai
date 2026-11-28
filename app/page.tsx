@@ -1,4 +1,10 @@
+"use client";
+
+import { useState } from "react";
+
 export default function Home() {
+  const [page, setPage] = useState("");
+
   const modules = [
     "👥 Gestion des clients",
     "📄 Devis et factures",
@@ -11,35 +17,58 @@ export default function Home() {
       background: "#111827",
       color: "white",
       minHeight: "100vh",
-      padding: "30px",
+      padding: "25px",
       fontFamily: "Arial"
     }}>
       <h1 style={{ color: "#38bdf8" }}>
         ArtisanPilot AI
       </h1>
 
-      <p>Votre assistant intelligent pour artisans</p>
+      {!page ? (
+        <>
+          <p>Votre assistant intelligent pour artisans</p>
 
-      <h2>Tableau de bord</h2>
-
-      <div style={{
-        display: "grid",
-        gap: "15px"
-      }}>
-        {modules.map((module) => (
-          <button key={module} style={{
-            background: "#1f2937",
-            color: "white",
-            padding: "25px",
-            border: "1px solid #374151",
-            borderRadius: "12px",
-            fontSize: "18px",
-            cursor: "pointer"
-          }}>
-            {module}
+          {modules.map((module) => (
+            <button
+              key={module}
+              onClick={() => setPage(module)}
+              style={{
+                display: "block",
+                width: "100%",
+                padding: "22px",
+                marginTop: "15px",
+                background: "#1f2937",
+                color: "white",
+                border: "1px solid #38bdf8",
+                borderRadius: "12px",
+                fontSize: "18px",
+                cursor: "pointer"
+              }}
+            >
+              {module}
+            </button>
+          ))}
+        </>
+      ) : (
+        <>
+          <button
+            onClick={() => setPage("")}
+            style={{
+              padding: "12px",
+              background: "#38bdf8",
+              border: "none",
+              borderRadius: "8px",
+              color: "#111827"
+            }}
+          >
+            ← Retour au tableau de bord
           </button>
-        ))}
-      </div>
+
+          <h2>{page}</h2>
+          <p>Bienvenue dans votre espace de gestion.</p>
+          <p>Module en cours de développement.</p>
+        </>
+      )}
     </main>
   );
 }
