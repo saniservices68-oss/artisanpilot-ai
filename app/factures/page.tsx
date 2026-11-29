@@ -172,8 +172,9 @@ localStorage.setItem(
       );
       setArchives(liste);
       alert("Facture enregistrée !");
-    } catch {
-      alert("La sauvegarde a échoué.");
+    
+      } catch (error: any) {
+  alert("Erreur : " + error.message);
     }
   }
 
