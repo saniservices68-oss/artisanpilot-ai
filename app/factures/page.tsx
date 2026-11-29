@@ -137,7 +137,7 @@ export default function Factures() {
   const montantTVA = arr(ht * f.tva / 100);
   const ttc = arr(ht + montantTVA);
 
-  function sauvegarder() {
+  async function sauvegarder() {
     if (
       !f.entreprise.trim() ||
       !f.client.trim() ||
@@ -161,7 +161,11 @@ export default function Factures() {
     const liste = [...archives, f];
 
     try {
-      localStorage.setItem(
+      const { error } = await supabase
+  .from("invoices")
+  .insert({ invoice_data: f });
+
+if (error) throw error;.setItem(
         "artisan-factures-v2",
         JSON.stringify(liste)
       );
