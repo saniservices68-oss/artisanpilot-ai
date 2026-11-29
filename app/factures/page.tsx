@@ -165,7 +165,8 @@ export default function Factures() {
   .from("invoices")
   .insert({ invoice_data: f });
 
-if (error) throw error;.setItem(
+if (error) throw error;
+localStorage.setItem(
         "artisan-factures-v2",
         JSON.stringify(liste)
       );
