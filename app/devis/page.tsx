@@ -2,6 +2,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { supabase } from "../../lib/supabase";
 
 type Ligne = {
   description: string;
@@ -66,8 +67,7 @@ function numeroSuivant(h: Devis[]) {
   const n = h.reduce(
     (m, d) => d.numero.startsWith(p)
       ? Math.max(m, Number(d.numero.slice(p.length)) || 0)
-      : m,
-    Number(localStorage.getItem(`artisan-compteur-${an}`)) || 0
+      : m, 0
   );
   return p + String(n + 1).padStart(3, "0");
 }
@@ -78,38 +78,60 @@ export default function PageDevis() {
   const [pret, setPret] = useState(false);
   const [msg, setMsg] = useState("");
   const [voir, setVoir] = useState(false);
+  const [userId, setUserId] = useState("");
+  const [occupe, setOccupe] = useState(false);
 
   useEffect(() => {
-    try {
-      const liste: Devis[] = JSON.parse(
-        localStorage.getItem("artisan-devis") || "[]"
-      );
-      setH(liste);
-      const b = localStorage.getItem("artisan-brouillon");
-      setD(b ? JSON.parse(b) : nouveau(numeroSuivant(liste)));
-      setPret(true);
-    } catch {
-      setMsg("Impossible de charger les devis.");
-    }
+    charger();
   }, []);
 
-  useEffect(() => {
-    if (pret) {
-      try {
-        localStorage.setItem(
-          "artisan-brouillon", JSON.stringify(d)
-        );
-      } catch {
-        setMsg("Sauvegarde impossible.");
-      }
-    }
-  }, [d, pret]);
+  async function charger() {
+    try {
+      const { data: auth, error: authError } =
+        await supabase.auth.getUser();
 
-  function mod<K extends keyof Devis>(k: K, v: Devis[K]) {
+      if (authError || !auth.user) {
+        setMsg("Connectez-vous pour accéder aux devis.");
+        return;
+      }
+
+      setUserId(auth.user.id);
+
+      const { data, error } = await supabase
+        .from("quotes")
+        .select("id, data")
+        .eq("user_id", auth.user.id)
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+
+      const liste: Devis[] = (data || [])
+        .filter(x => x.data && Array.isArray(x.data.lignes))
+        .map(x => ({
+          ...x.data,
+          id: x.id
+        }));
+
+      setH(liste);
+      setD(nouveau(numeroSuivant(liste)));
+      setPret(true);
+      setMsg("Devis connectés à Supabase.");
+    } catch (e: any) {
+      setMsg("Erreur : " + e.message);
+    }
+  }
+
+  function mod<K extends keyof Devis>(
+    k: K, v: Devis[K]
+  ) {
     setD(x => ({ ...x, [k]: v }));
   }
 
-  function modL(i: number, k: keyof Ligne, v: string | number) {
+  function modL(
+    i: number,
+    k: keyof Ligne,
+    v: string | number
+  ) {
     setD(x => ({
       ...x,
       lignes: x.lignes.map((l, j) =>
@@ -118,7 +140,9 @@ export default function PageDevis() {
     }));
   }
 
-  function enregistrer() {
+  async function enregistrer() {
+    if (!userId || occupe) return;
+
     if (
       !d.client.trim() ||
       !d.lignes.length ||
@@ -134,64 +158,94 @@ export default function PageDevis() {
       return;
     }
 
-    try {
-      const liste: Devis[] = JSON.parse(
-        localStorage.getItem("artisan-devis") || "[]"
-      );
+    setOccupe(true);
 
+    try {
       const doc = {
         ...d,
         id: d.id || crypto.randomUUID(),
-        numero: d.id ? d.numero : numeroSuivant(liste)
+        numero: d.id
+          ? d.numero
+          : numeroSuivant(h)
       };
 
-      const suite = [
-        doc, ...liste.filter(x => x.id !== doc.id)
-      ];
+      const valeurs = {
+        quote_number: doc.numero,
+        description: doc.chantier || doc.client,
+        amount: calcul(doc).ttc,
+        data: doc
+      };
 
-      if (!d.id) {
-        localStorage.setItem(
-          `artisan-compteur-${new Date().getFullYear()}`,
-          String(Number(doc.numero.split("-").pop()))
-        );
-      }
+      const requete = d.id
+        ? supabase.from("quotes")
+            .update(valeurs)
+            .eq("id", doc.id)
+            .eq("user_id", userId)
+        : supabase.from("quotes")
+            .insert({
+              ...valeurs,
+              id: doc.id,
+              user_id: userId,
+              status: "draft"
+            });
 
-      localStorage.setItem(
-        "artisan-devis", JSON.stringify(suite)
-      );
+      const { data, error } = await requete
+        .select("id")
+        .single();
 
-      setH(suite);
+      if (error) throw error;
+      if (!data) throw new Error("Devis non enregistré.");
+
+      setH(x => [
+        doc,
+        ...x.filter(a => a.id !== doc.id)
+      ]);
+
       setD(doc);
-      setMsg("Devis enregistré !");
-    } catch {
-      setMsg("Enregistrement impossible.");
+      setMsg("Devis enregistré dans Supabase !");
+    } catch (e: any) {
+      setMsg("Erreur : " + e.message);
+    } finally {
+      setOccupe(false);
     }
   }
 
   function creer() {
-    if (!confirm("Créer un nouveau devis ? Enregistrez vos modifications avant de continuer.")) return;
-    try {
-      setD(nouveau(numeroSuivant(h)));
-      setVoir(false);
-      setMsg("Nouveau devis.");
-    } catch {
-      setMsg("Stockage indisponible.");
-    }
+    if (!confirm("Créer un nouveau devis ?")) return;
+    setD(nouveau(numeroSuivant(h)));
+    setVoir(false);
+    setMsg("Nouveau devis.");
   }
 
-  function supprimer(id: string) {
+  async function supprimer(id: string) {
+    if (occupe || !userId) return;
     if (!confirm("Supprimer définitivement ce devis ?")) return;
+
+    setOccupe(true);
+
     try {
-      const liste: Devis[] = JSON.parse(
-        localStorage.getItem("artisan-devis") || "[]"
-      );
-      const suite = liste.filter(x => x.id !== id);
-      localStorage.setItem("artisan-devis", JSON.stringify(suite));
+      const { error } = await supabase
+        .from("quotes")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", userId)
+        .select("id")
+        .single();
+
+      if (error) throw error;
+
+      const suite = h.filter(x => x.id !== id);
       setH(suite);
-      if (d.id === id) setD(nouveau(numeroSuivant(suite)));
+
+      if (d.id === id) {
+        setD(nouveau(numeroSuivant(suite)));
+      }
+
       setMsg("Devis supprimé.");
-    } catch {
-      setMsg("Suppression impossible.");
+    } catch (e: any) {
+      setMsg("Erreur : " + e.message);
+    } finally {
+      setOccupe(false);
     }
   }
 
@@ -207,13 +261,17 @@ export default function PageDevis() {
       <label>
         {label}
         {type === "textarea" ? (
-          <textarea value={d[k]}
-            onChange={e => mod(k, e.target.value)} />
+          <textarea
+            value={d[k]}
+            onChange={e => mod(k, e.target.value)}
+          />
         ) : (
-          <input type={type}
+          <input
+            type={type}
             readOnly={k === "numero"}
             value={d[k]}
-            onChange={e => mod(k, e.target.value)} />
+            onChange={e => mod(k, e.target.value)}
+          />
         )}
         <span className="print-only">
           {k === "date"
@@ -324,7 +382,11 @@ export default function PageDevis() {
         }
         .page .vert {background:#15803d;color:white}
         .page .noir {background:black;color:white}
-        .menu {display:flex;flex-wrap:wrap;gap:8px}
+        .menu {
+          display:flex;
+          flex-wrap:wrap;
+          gap:8px;
+        }
         .menu button {flex:1 1 140px}
         .ancien {
           border-bottom:1px solid #ddd;
@@ -398,17 +460,13 @@ export default function PageDevis() {
             display:none!important;
           }
           #document-devis {
-            position:static!important;
             width:100%!important;
             max-width:none!important;
             margin:0!important;
             padding:0!important;
-            box-shadow:none!important;
           }
           .page .print-only {
             display:block!important;
-            background:transparent!important;
-            border:0!important;
             padding:2px 0!important;
             font-weight:normal;
             white-space:pre-wrap;
@@ -428,19 +486,15 @@ export default function PageDevis() {
             margin:9px 0 4px;
             break-after:avoid;
           }
-          .page p {font-size:11px;margin:2px 0}
-          .page label {font-size:11px;margin-top:4px}
-          .page table {font-size:11px;margin-top:5px}
+          .page p {font-size:11px}
+          .page label {font-size:11px}
+          .page table {font-size:11px}
           .page td {padding:5px 3px}
           .page th:nth-child(1) {width:45%!important}
           .page th:nth-child(2) {width:12%!important}
           .page th:nth-child(3) {width:21%!important}
           .page th:nth-child(4) {width:22%!important}
-          .totaux {margin:8px 0 8px auto}
-          .total-ligne {padding:5px;font-size:12px}
-          .ttc {font-size:16px}
-          .signature {min-height:65px;margin-top:8px}
-          .pied {margin-top:10px;padding-top:5px}
+          .signature {min-height:65px}
           tr,.totaux,.signature,.pied {
             break-inside:avoid;
           }
@@ -452,17 +506,32 @@ export default function PageDevis() {
       `}</style>
 
       <div className="menu no-print">
-        <button disabled={!pret} onClick={creer}>
+        {!pret && (
+          <button onClick={() =>
+            window.location.href = "/login"
+          }>
+            Se connecter
+          </button>
+        )}
+
+        <button disabled={!pret || occupe}
+          onClick={creer}>
           + Nouveau devis
         </button>
-        <button className="vert" disabled={!pret}
+
+        <button className="vert"
+          disabled={!pret || occupe}
           onClick={enregistrer}>
-          Enregistrer
+          {occupe ? "Patientez..." : "Enregistrer"}
         </button>
-        <button onClick={() => setVoir(!voir)}>
+
+        <button disabled={!pret || occupe}
+          onClick={() => setVoir(!voir)}>
           Historique ({h.length})
         </button>
-        <button className="noir" disabled={!pret}
+
+        <button className="noir"
+          disabled={!pret || occupe}
           onClick={() => window.print()}>
           Imprimer / PDF
         </button>
@@ -477,21 +546,27 @@ export default function PageDevis() {
       {voir && (
         <section className="historique no-print">
           <h2>Historique des devis</h2>
+
           {!h.length && <p>Aucun devis enregistré.</p>}
+
           {h.map(x => (
             <div className="ancien" key={x.id}>
               <strong>{x.numero} — {x.client}</strong>
               <p>{x.date} — {euro(calcul(x).ttc)} TTC</p>
-              <button onClick={() => {
-                if (confirm("Remplacer le brouillon actuel ?")) {
-                  setD(x);
-                  setVoir(false);
-                  setMsg("Devis chargé.");
-                }
-              }}>
+
+              <button disabled={occupe}
+                onClick={() => {
+                  if (confirm("Remplacer le devis actuel ?")) {
+                    setD(x);
+                    setVoir(false);
+                    setMsg("Devis chargé.");
+                  }
+                }}>
                 Ouvrir / Modifier
               </button>
+
               <button className="supprimer"
+                disabled={occupe}
                 onClick={() => supprimer(x.id)}>
                 Supprimer
               </button>
@@ -517,6 +592,7 @@ export default function PageDevis() {
             <p>Saniservices68@gmail.com</p>
             <p>SIRET : 809 512 973 00029</p>
           </div>
+
           <div>
             <h2>DEVIS</h2>
             {champ("numero", "Numéro de devis")}
@@ -526,11 +602,13 @@ export default function PageDevis() {
         </div>
 
         <h2>Informations client</h2>
+
         <div className="colonnes">
           <div>
             {champ("client", "Nom du client")}
             {champ("adresse", "Adresse du client", "textarea")}
           </div>
+
           <div>
             {champ("telephone", "Téléphone", "tel")}
             {champ("chantier", "Adresse du chantier")}
@@ -550,40 +628,62 @@ export default function PageDevis() {
                 style={{width:"8%"}}></th>
             </tr>
           </thead>
+
           <tbody>
             {d.lignes.map((l,i) => (
               <tr key={i}>
                 <td>
-                  <textarea aria-label="Description"
+                  <textarea
+                    aria-label="Description"
                     value={l.description}
-                    onChange={e => modL(i,"description",e.target.value)} />
+                    onChange={e =>
+                      modL(i,"description",e.target.value)
+                    }
+                  />
                   <span className="print-only">
                     {l.description}
                   </span>
                 </td>
+
                 <td>
-                  <input aria-label="Quantité"
-                    type="number" min="0" step="0.01"
+                  <input
+                    aria-label="Quantité"
+                    type="number"
+                    min="0"
+                    step="0.01"
                     value={l.quantite || ""}
-                    onChange={e => modL(i,"quantite",Number(e.target.value))} />
+                    onChange={e =>
+                      modL(i,"quantite",Number(e.target.value))
+                    }
+                  />
                   <span className="print-only">
-                    {l.quantite.toLocaleString("fr-FR")}
+                    {l.quantite}
                   </span>
                 </td>
+
                 <td>
-                  <input aria-label="Prix HT"
-                    type="number" min="0" step="0.01"
+                  <input
+                    aria-label="Prix HT"
+                    type="number"
+                    min="0"
+                    step="0.01"
                     value={l.prix || ""}
                     placeholder="0"
-                    onChange={e => modL(i,"prix",Number(e.target.value))} />
+                    onChange={e =>
+                      modL(i,"prix",Number(e.target.value))
+                    }
+                  />
                   <span className="print-only">
                     {euro(l.prix)}
                   </span>
                 </td>
+
                 <td>{euro(arr(l.quantite*l.prix))}</td>
+
                 <td className="no-print">
                   <button className="supprimer"
-                    onClick={() => mod("lignes",
+                    onClick={() => mod(
+                      "lignes",
                       d.lignes.filter((_,j) => j !== i)
                     )}>
                     X
@@ -595,7 +695,9 @@ export default function PageDevis() {
         </table>
 
         <button className="no-print"
-          onClick={() => mod("lignes",[...d.lignes,ligne()])}>
+          onClick={() =>
+            mod("lignes",[...d.lignes,ligne()])
+          }>
           + Ajouter une prestation
         </button>
 
@@ -603,9 +705,13 @@ export default function PageDevis() {
           <label className="no-print">
             Taux de TVA
             <select value={d.tva}
-              onChange={e => mod("tva",Number(e.target.value))}>
+              onChange={e =>
+                mod("tva",Number(e.target.value))
+              }>
               {[0,5.5,10,20].map(t => (
-                <option key={t} value={t}>{t} %</option>
+                <option key={t} value={t}>
+                  {t} %
+                </option>
               ))}
             </select>
           </label>
@@ -627,6 +733,7 @@ export default function PageDevis() {
         </div>
 
         <h2>Conditions de règlement</h2>
+
         {champ("paiement","Modalités de paiement","textarea")}
 
         <div className="signature">
