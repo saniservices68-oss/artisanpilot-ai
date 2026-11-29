@@ -161,11 +161,24 @@ export default function Factures() {
     const liste = [...archives, f];
 
     try {
-      const { error } = await supabase
+      
+const { data: { user }, error: authError } =
+  await supabase.auth.getUser();
+
+if (authError || !user) {
+  alert("Vous devez être connecté.");
+  return;
+}
+
+const { error } = await supabase
   .from("invoices")
-  .insert({ invoice_data: f });
+  .insert({
+    user_id: user.id,
+    invoice_data: f
+  });
 
 if (error) throw error;
+
 localStorage.setItem(
         "artisan-factures-v2",
         JSON.stringify(liste)
