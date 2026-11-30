@@ -30,9 +30,9 @@ const ligne = (): Ligne => ({
   prix: 0
 });
 
-const nouveau = (numero = ""): Devis => ({
+const nouveau = (): Devis => ({
   id: "",
-  numero,
+  numero: `DEV-${new Date().getFullYear()}-${Date.now().toString().slice(-8)}`,
   date: new Date().toLocaleDateString("sv-SE"),
   client: "",
   adresse: "",
@@ -50,1492 +50,559 @@ const euro = (n: number) =>
     currency: "EUR"
   });
 
-const arr = (n: number) =>
-  Math.round((n + Number.EPSILON) * 100) / 100;
+export default function Page() {
+  const [devis, setDevis] = useState<Devis>(nouveau);
+  const [historique, setHistorique] = useState<Devis[]>([]);
+  const [message, setMessage] = useState("");
+  const [ecoute, setEcoute] = useState(false);
 
-function calcul(d: Devis) {
-  const ht = arr(d.lignes.reduce(
-    (s, l) => s + arr(l.quantite * l.prix), 0
-  ));
-  const taxe = arr(ht * d.tva / 100);
-  return { ht, taxe, ttc: arr(ht + taxe) };
-}
-
-function numeroSuivant(h: Devis[]) {
-  const an = new Date().getFullYear();
-  const p = `DEV-${an}-`;
-  const n = h.reduce(
-    (m, d) => d.numero.startsWith(p)
-      ? Math.max(m, Number(d.numero.slice(p.length)) || 0)
-      : m, 0
+  const ht = devis.lignes.reduce(
+    (total, l) => total + l.quantite * l.prix, 0
   );
-  return p + String(n + 1).padStart(3, "0");
-}
 
-export default function PageDevis() {
-  const [d, setD] = useState<Devis>(() => nouveau());
-  const [h, setH] = useState<Devis[]>([]);
-  const [pret, setPret] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [voir, setVoir] = useState(false);
-  const [userId, setUserId] = useState("");
-  const [occupe, setOccupe] = useState(false);
-const [ecoute, setEcoute] = useState(false);
-  
-"use client";
+  const montantTva = ht * devis.tva / 100;
+  const ttc = ht + montantTva;
 
-import { useState, useEffect } from "react";
-import { supabase } from "../../lib/supabase";
+  async function charger() {
+    const { data, error } = await supabase
+      .from("quotes")
+      .select("*")
+      .order("date", { ascending: false });
 
-type Ligne = {
-  description: string;
-  quantite: number;
-  prix: number;
-};
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
 
-type Devis = {
-  id: string;
-  numero: string;
-  date: string;
-  client: string;
-  adresse: string;
-  telephone: string;
-  chantier: string;
-  tva: number;
-  validite: string;
-  paiement: string;
-  lignes: Ligne[];
-};
+    if (data) setHistorique(data);
+  }
 
-const ligne = (): Ligne => ({
-  description: "",
-  quantite: 1,
-  prix: 0
-});
+  useEffect(() => {
+    charger();
+  }, []);
 
-const nouveau = (numero = ""): Devis => ({
-  id: "",
-  numero,
-  date: new Date().toLocaleDateString("sv-SE"),
-  client: "",
-  adresse: "",
-  telephone: "",
-  chantier: "",
-  tva: 10,
-  validite: "30 jours",
-  paiement: "À définir avec le client",
-  lignes: [ligne()]
-});
+  function modifier<K extends keyof Devis>(
+    cle: K,
+    valeur: Devis[K]
+  ) {
+    setDevis(d => ({ ...d, [cle]: valeur }));
+  }
 
-const euro = (n: number) =>
-  n.toLocaleString("fr-FR", {
-    style: "currency",
-    currency: "EUR"
-  });
+  function modL(
+    index: number,
+    valeurs: Partial<Ligne>
+  ) {
+    setDevis(d => ({
+      ...d,
+      lignes: d.lignes.map((l, i) =>
+        i === index ? { ...l, ...valeurs } : l
+      )
+    }));
+  }
 
-const arr = (n: number) =>
-  Math.round((n + Number.EPSILON) * 100) / 100;
+  function ajouter() {
+    setDevis(d => ({
+      ...d,
+      lignes: [...d.lignes, ligne()]
+    }));
+  }
 
-function calcul(d: Devis) {
-  const ht = arr(d.lignes.reduce(
-    (s, l) => s + arr(l.quantite * l.prix), 0
-  ));
-  const taxe = arr(ht * d.tva / 100);
-  return { ht, taxe, ttc: arr(ht + taxe) };
-}
+  function retirer(index: number) {
+    setDevis(d => ({
+      ...d,
+      lignes: d.lignes.filter((_, i) => i !== index)
+    }));
+  }
 
-function numeroSuivant(h: Devis[]) {
-  const an = new Date().getFullYear();
-  const p = `DEV-${an}-`;
-  const n = h.reduce(
-    (m, d) => d.numero.startsWith(p)
-      ? Math.max(m, Number(d.numero.slice(p.length)) || 0)
-      : m, 0
-  );
-  return p + String(n + 1).padStart(3, "0");
-}
+  async function enregistrer() {
+    const { id, ...contenu } = devis;
 
-export default function PageDevis() {
-  const [d, setD] = useState<Devis>(() => nouveau());
-  const [h, setH] = useState<Devis[]>([]);
-  const [pret, setPret] = useState(false);
-  const [msg, setMsg] = useState("");
-  const [voir, setVoir] = useState(false);
-  const [userId, setUserId] = useState("");
-  const [occupe, setOccupe] = useState(false);
-const [ecoute, setEcoute] = useState(false);
+    const resultat = id
+      ? await supabase
+          .from("quotes")
+          .update(contenu)
+          .eq("id", id)
+          .select()
+          .single()
+      : await supabase
+          .from("quotes")
+          .insert(contenu)
+          .select()
+          .single();
+
+    if (resultat.error) {
+      setMessage(resultat.error.message);
+      return;
+    }
+
+    if (resultat.data) setDevis(resultat.data);
+
+    setMessage("Devis enregistré !");
+    charger();
+  }
+
+  async function supprimer(id: string) {
+    if (!confirm("Supprimer ce devis ?")) return;
+
+    const { error } = await supabase
+      .from("quotes")
+      .delete()
+      .eq("id", id);
+
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+
+    if (devis.id === id) setDevis(nouveau());
+    charger();
+  }
+
   function lancerVocal() {
-  const Speech =
-    (window as any).SpeechRecognition ||
-    (window as any).webkitSpeechRecognition;
+    const w = window as any;
 
-  if (!Speech) {
-    alert("Micro non compatible");
-    return;
-  }
+    const SpeechRecognition =
+      w.SpeechRecognition ||
+      w.webkitSpeechRecognition;
 
-  const reconnaissance = new Speech();
-  reconnaissance.lang = "fr-FR";
-  reconnaissance.onstart = () => setEcoute(true);
-  reconnaissance.onend = () => setEcoute(false);
-
-  reconnaissance.onresult = (event: any) => {
-  const texte = event.results[0][0].transcript;
-  const prix = texte.match(/(\d+(?:[.,]\d+)?)\s*euros?/i);
-modL(0, "description", texte.replace(/(?:à\s+)?\d+(?:[.,]\d+)?\s*euros?/i, "").trim());
-if (prix) modL(0, "prix", Number(prix[1].replace(",", ".")));
-
-  };
-
-  reconnaissance.start();
-  }
-    useEffect(() => {charger();
-  }, []);
-
-  async function charger() {
-    try {
-      const { data: auth, error: authError } =
-        await supabase.auth.getUser();
-
-      if (authError || !auth.user) {
-        setMsg("Connectez-vous pour accéder aux devis.");
-        return;
-      }
-
-      setUserId(auth.user.id);
-
-      const { data, error } = await supabase
-        .from("quotes")
-        .select("id, data")
-        .eq("user_id", auth.user.id)
-        .order("created_at", { ascending: false });
-
-      if (error) throw error;
-
-      const liste: Devis[] = (data || [])
-        .filter(x => x.data && Array.isArray(x.data.lignes))
-        .map(x => ({
-          ...x.data,
-          id: x.id
-        }));
-
-      setH(liste);
-      setD(nouveau(numeroSuivant(liste)));
-      setPret(true);
-      setMsg("Devis connectés à Supabase.");
-    } catch (e: any) {
-      setMsg("Erreur : " + e.message);
-    }
-  }
-
-  function mod<K extends keyof Devis>(
-    k: K, v: Devis[K]
-  ) {
-    setD(x => ({ ...x, [k]: v }));
-  }
-
-  function modL(
-    i: number,
-    k: keyof Ligne,
-    v: string | number
-  ) {
-    setD(x => ({
-      ...x,
-      lignes: x.lignes.map((l, j) =>
-        i === j ? { ...l, [k]: v } : l
-      )
-    }));
-  }
-
-  async function enregistrer() {
-    if (!userId || occupe) return;
-
-    if (
-      !d.client.trim() ||
-      !d.lignes.length ||
-      d.lignes.some(l =>
-        !l.description.trim() ||
-        !Number.isFinite(l.quantite) ||
-        !Number.isFinite(l.prix) ||
-        l.quantite <= 0 ||
-        l.prix < 0
-      )
-    ) {
-      setMsg("Vérifiez le client et les prestations.");
+    if (!SpeechRecognition) {
+      setMessage("Utilisez Google Chrome pour la dictée.");
       return;
     }
 
-    setOccupe(true);
+    if (ecoute) return;
+
+    const reconnaissance = new SpeechRecognition();
+
+    reconnaissance.lang = "fr-FR";
+    reconnaissance.continuous = false;
+    reconnaissance.interimResults = false;
+
+    reconnaissance.onstart = () => {
+      setEcoute(true);
+      setMessage("Parlez maintenant...");
+    };
+
+    reconnaissance.onend = () => {
+      setEcoute(false);
+    };
+
+    reconnaissance.onerror = (e: any) => {
+      setEcoute(false);
+      setMessage("Erreur micro : " + e.error);
+    };
+
+    reconnaissance.onresult = (event: any) => {
+      const original =
+        event.results[0][0].transcript;
+
+      let texte = original.toLowerCase().trim();
+
+      const nombres: Record<string, string> = {
+        un: "1",
+        une: "1",
+        deux: "2",
+        trois: "3",
+        quatre: "4",
+        cinq: "5",
+        six: "6",
+        sept: "7",
+        huit: "8",
+        neuf: "9",
+        dix: "10"
+      };
+
+      texte = texte.replace(
+        /\b(un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\b/g,
+        mot => nombres[mot]
+      );
+
+      const q = texte.match(
+        /quantit[eé]\s*[:=]?\s*(\d+)/i
+      );
+
+      const qNaturelle = texte.match(
+        /\b(?:de|des|pour)\s+(\d+)\s+[a-zà-ÿ]+/i
+      );
+
+      const p = texte.match(
+        /(\d+(?:[.,]\d+)?)\s*(?:euros?|€)/i
+      );
+
+      const p2 = texte.match(
+        /prix\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i
+      );
+
+      const quantite = q
+        ? Number(q[1])
+        : qNaturelle
+        ? Number(qNaturelle[1])
+        : 1;
+
+      const prix = p
+        ? Number(p[1].replace(",", "."))
+        : p2
+        ? Number(p2[1].replace(",", "."))
+        : 0;
+
+      let description = original
+        .split(/quantit[eé]/i)[0]
+        .split(/\bprix\b/i)[0]
+        .replace(
+          /\s*(?:à\s+)?\d+(?:[.,]\d+)?\s*(?:euros?|€).*/i,
+          ""
+        )
+        .replace(/[,.]+$/, "")
+        .trim();
+
+      const nouvelleLigne = {
+        description,
+        quantite,
+        prix
+      };
+
+      setDevis(d => {
+        const lignes = [...d.lignes];
+
+        const index = lignes.findIndex(
+          l => !l.description && l.prix === 0
+        );
+
+        if (index >= 0) {
+          lignes[index] = nouvelleLigne;
+        } else {
+          lignes.push(nouvelleLigne);
+        }
+
+        return { ...d, lignes };
+      });
+
+      setMessage(
+        description + " — " +
+        quantite + " × " + euro(prix)
+      );
+    };
 
     try {
-      const doc = {
-        ...d,
-        id: d.id || crypto.randomUUID(),
-        numero: d.id
-          ? d.numero
-          : numeroSuivant(h)
-      };
-
-      const valeurs = {
-        quote_number: doc.numero,
-        description: doc.chantier || doc.client,
-        amount: calcul(doc).ttc,
-        data: doc
-      };
-
-      const requete = d.id
-        ? supabase.from("quotes")
-            .update(valeurs)
-            .eq("id", doc.id)
-            .eq("user_id", userId)
-        : supabase.from("quotes")
-            .insert({
-              ...valeurs,
-              id: doc.id,
-              user_id: userId,
-              status: "draft"
-            });
-
-      const { data, error } = await requete
-        .select("id")
-        .single();
-
-      if (error) throw error;
-      if (!data) throw new Error("Devis non enregistré.");
-
-      setH(x => [
-        doc,
-        ...x.filter(a => a.id !== doc.id)
-      ]);
-
-      setD(doc);
-      setMsg("Devis enregistré dans Supabase !");
-    } catch (e: any) {
-      setMsg("Erreur : " + e.message);
-    } finally {
-      setOccupe(false);
+      reconnaissance.start();
+    } catch {
+      setEcoute(false);
+      setMessage("Impossible de démarrer le micro.");
     }
   }
 
-  function creer() {
-    if (!confirm("Créer un nouveau devis ?")) return;
-    setD(nouveau(numeroSuivant(h)));
-    setVoir(false);
-    setMsg("Nouveau devis.");
-  }
-
-  async function supprimer(id: string) {
-    if (occupe || !userId) return;
-    if (!confirm("Supprimer définitivement ce devis ?")) return;
-
-    setOccupe(true);
-
-    try {
-      const { error } = await supabase
-        .from("quotes")
-        .delete()
-        .eq("id", id)
-        .eq("user_id", userId)
-        .select("id")
-        .single();
-
-      if (error) throw error;
-
-      const suite = h.filter(x => x.id !== id);
-      setH(suite);
-
-      if (d.id === id) {
-        setD(nouveau(numeroSuivant(suite)));
-      }
-
-      setMsg("Devis supprimé.");
-    } catch (e: any) {
-      setMsg("Erreur : " + e.message);
-    } finally {
-      setOccupe(false);
-    }
-  }
-
-  const { ht, taxe, ttc } = calcul(d);
-
-  function champ(
-    k: "numero" | "date" | "validite" | "client" |
-       "adresse" | "telephone" | "chantier" | "paiement",
-    label: string,
-    type = "text"
-  ) {
-    return (
-      <label>
-        {label}
-        {type === "textarea" ? (
-          <textarea
-            value={d[k]}
-            onChange={e => mod(k, e.target.value)}
-          />
-        ) : (
-          <input
-            type={type}
-            readOnly={k === "numero"}
-            value={d[k]}
-            onChange={e => mod(k, e.target.value)}
-          />
-        )}
-        <span className="print-only">
-          {k === "date"
-            ? d[k].split("-").reverse().join("/")
-            : d[k]}
-        </span>
-      </label>
-    );
-  }
+  const champs = [
+    ["numero", "Numéro du devis"],
+    ["date", "Date"],
+    ["client", "Client"],
+    ["adresse", "Adresse"],
+    ["telephone", "Téléphone"],
+    ["chantier", "Chantier"],
+    ["validite", "Validité"],
+    ["paiement", "Paiement"]
+  ] as const;
 
   return (
     <main className="page">
-      <style>{`
-        .page {
-          background:#eee;
-          color:#171717;
-          font-family:Arial,sans-serif;
-          padding:12px;
-          min-height:100vh;
-        }
-        .page * {box-sizing:border-box}
-        .devis,.menu,.historique,.message {
-          max-width:794px;
-          margin:0 auto 12px;
-        }
-        .devis,.historique,.message {
-          background:white;
-          padding:22px;
-        }
-        .entete {
-          background:#ffcc00;
-          padding:15px;
-          border-bottom:5px solid black;
-          margin-bottom:15px;
-        }
-        .page h1 {
-          font-size:26px;
-          font-weight:900;
-          margin:0 0 5px;
-        }
-        .page h2 {
-          font-size:17px;
-          font-weight:bold;
-          margin:12px 0 6px;
-        }
-        .page p {
-          font-size:12px;
-          margin:3px 0;
-        }
-        .colonnes {
-          display:grid;
-          grid-template-columns:1fr 1fr;
-          gap:15px;
-        }
-        .page label {
-          display:block;
-          font-size:12px;
-          font-weight:bold;
-          margin-top:6px;
-        }
-        .page input,.page textarea,.page select {
-          width:100%;
-          min-width:0;
-          border:1px solid #ccc;
-          border-radius:4px;
-          padding:7px;
-          margin:3px 0;
-          background:white;
-          color:black;
-          font:13px Arial;
-        }
-        .page textarea {
-          resize:none;
-          min-height:45px;
-        }
-        .page table {
-          width:100%;
-          border-collapse:collapse;
-          table-layout:fixed;
-          font-size:12px;
-          margin-top:8px;
-        }
-        .page th {
-          background:#171717;
-          color:white;
-          padding:8px 3px;
-        }
-        .page td {
-          border-bottom:1px solid #ddd;
-          padding:4px;
-          overflow-wrap:anywhere;
-        }
-        .page button {
-          border:0;
-          border-radius:5px;
-          background:#ffcc00;
-          color:black;
-          font-weight:bold;
-          padding:12px;
-          margin:4px 0;
-          cursor:pointer;
-        }
-        .page button:disabled {opacity:.5}
-        .page .supprimer {
-          background:#b91c1c;
-          color:white;
-          padding:7px;
-        }
-        .page .vert {background:#15803d;color:white}
-        .page .noir {background:black;color:white}
-        .menu {
-          display:flex;
-          flex-wrap:wrap;
-          gap:8px;
-        }
-        .menu button {flex:1 1 140px}
-        .ancien {
-          border-bottom:1px solid #ddd;
-          padding:10px 0;
-        }
-        .ancien button {margin-right:8px}
-        .totaux {
-          max-width:310px;
-          margin:12px 0 12px auto;
-        }
-        .total-ligne {
-          display:flex;
-          justify-content:space-between;
-          padding:7px;
-          border-bottom:1px solid #ddd;
-          font-size:13px;
-        }
-        .ttc {
-          background:#ffcc00;
-          font-size:18px;
-          font-weight:bold;
-        }
-        .signature {
-          border:1px solid #999;
-          min-height:80px;
-          padding:10px;
-          margin-top:10px;
-        }
-        .pied {
-          border-top:3px solid #ffcc00;
-          margin-top:12px;
-          padding-top:7px;
-          text-align:center;
-          font-size:10px;
-        }
-        .print-only {display:none!important}
+      <h1>ArtisanPilot AI</h1>
+      <h2>Création de devis</h2>
 
-        @media screen and (max-width:600px) {
-          .page {padding:5px}
-          .devis {padding:10px}
-          .colonnes {grid-template-columns:1fr}
-          .page td {padding:2px}
-          .page td input {padding:3px}
-        }
-
-        @page {
-          size:A4 portrait;
-          margin:10mm;
-        }
-
-        @media print {
-          html,body {
-            margin:0!important;
-            padding:0!important;
-            background:white!important;
-            height:auto!important;
-          }
-          .page {
-            background:white!important;
-            padding:0!important;
-            margin:0!important;
-            min-height:0!important;
-            height:auto!important;
-            font-size:11px;
-          }
-          .page .no-print,
-          .page input,
-          .page textarea,
-          .page select,
-          .page button {
-            display:none!important;
-          }
-          #document-devis {
-            width:100%!important;
-            max-width:none!important;
-            margin:0!important;
-            padding:0!important;
-          }
-          .page .print-only {
-            display:block!important;
-            padding:2px 0!important;
-            font-weight:normal;
-            white-space:pre-wrap;
-            overflow-wrap:anywhere;
-          }
-          .colonnes {
-            grid-template-columns:1fr 1fr!important;
-            gap:12px;
-          }
-          .entete {
-            padding:10px;
-            margin-bottom:10px;
-          }
-          .page h1 {font-size:23px}
-          .page h2 {
-            font-size:14px;
-            margin:9px 0 4px;
-            break-after:avoid;
-          }
-          .page p {font-size:11px}
-          .page label {font-size:11px}
-          .page table {font-size:11px}
-          .page td {padding:5px 3px}
-          .page th:nth-child(1) {width:45%!important}
-          .page th:nth-child(2) {width:12%!important}
-          .page th:nth-child(3) {width:21%!important}
-          .page th:nth-child(4) {width:22%!important}
-          .signature {min-height:65px}
-          tr,.totaux,.signature,.pied {
-            break-inside:avoid;
-          }
-          * {
-            -webkit-print-color-adjust:exact;
-            print-color-adjust:exact;
-          }
-        }
-      `}</style>
-
-      <div className="menu no-print">
-        {!pret && (
-          <button onClick={() =>
-            window.location.href = "/login"
-          }>
-            Se connecter
-          </button>
-        )}
-
-        <button disabled={!pret || occupe}
-          onClick={creer}>
-          + Nouveau devis
-        </button>
-<button
-  onClick={lancerVocal}
-  disabled={ecoute}
->
-  {ecoute ? "🎙️ Écoute en cours..." : "🎤 Commande vocale"}
-</button>
-        <button className="vert"
-          disabled={!pret || occupe}
-          onClick={enregistrer}>
-          {occupe ? "Patientez..." : "Enregistrer"}
+      <div className="actions">
+        <button onClick={() => {
+          setDevis(nouveau());
+          setMessage("");
+        }}>
+          Nouveau devis
         </button>
 
-        <button disabled={!pret || occupe}
-          onClick={() => setVoir(!voir)}>
-          Historique ({h.length})
+        <button
+          className="vocal"
+          onClick={lancerVocal}
+          disabled={ecoute}
+        >
+          {ecoute
+            ? "🎙️ Écoute en cours..."
+            : "🎤 Commande vocale"}
         </button>
 
-        <button className="noir"
-          disabled={!pret || occupe}
-          onClick={() => window.print()}>
-          Imprimer / PDF
+        <button onClick={enregistrer}>
+          Enregistrer
+        </button>
+
+        <button onClick={() => window.print()}>
+          PDF / Imprimer
         </button>
       </div>
 
-      {msg && (
-        <div className="message no-print" role="status">
-          {msg}
-        </div>
-      )}
+      <p className="message">{message}</p>
 
-      {voir && (
-        <section className="historique no-print">
-          <h2>Historique des devis</h2>
+      <div className="champs">
+        {champs.map(([cle, titre]) => (
+          <label key={cle}>
+            {titre}
+            <input
+              type={cle === "date" ? "date" : "text"}
+              value={devis[cle]}
+              onChange={e =>
+                modifier(cle, e.target.value)
+              }
+            />
+          </label>
+        ))}
+      </div>
 
-          {!h.length && <p>Aucun devis enregistré.</p>}
+      <h2>Prestations</h2>
 
-          {h.map(x => (
-            <div className="ancien" key={x.id}>
-              <strong>{x.numero} — {x.client}</strong>
-              <p>{x.date} — {euro(calcul(x).ttc)} TTC</p>
-
-              <button disabled={occupe}
-                onClick={() => {
-                  if (confirm("Remplacer le devis actuel ?")) {
-                    setD(x);
-                    setVoir(false);
-                    setMsg("Devis chargé.");
-                  }
-                }}>
-                Ouvrir / Modifier
-              </button>
-
-              <button className="supprimer"
-                disabled={occupe}
-                onClick={() => supprimer(x.id)}>
-                Supprimer
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
-
-      <section id="document-devis" className="devis">
-        <header className="entete">
-          <h1>SANI-SERVICES68</h1>
-          <strong>Plomberie &amp; Rénovation</strong>
-          <p>Salle de bain clé en main</p>
-          <p>Neuf et rénovation</p>
-        </header>
-
-        <div className="colonnes">
-          <div>
-            <strong>SANI-SERVICES68</strong>
-            <p>7 rue Jacques d&apos;Alsace</p>
-            <p>68190 Ensisheim</p>
-            <p>Tél. : 06 83 94 59 80</p>
-            <p>Saniservices68@gmail.com</p>
-            <p>SIRET : 809 512 973 00029</p>
-          </div>
-
-          <div>
-            <h2>DEVIS</h2>
-            {champ("numero", "Numéro de devis")}
-            {champ("date", "Date", "date")}
-            {champ("validite", "Validité du devis")}
-          </div>
-        </div>
-
-        <h2>Informations client</h2>
-
-        <div className="colonnes">
-          <div>
-            {champ("client", "Nom du client")}
-            {champ("adresse", "Adresse du client", "textarea")}
-          </div>
-
-          <div>
-            {champ("telephone", "Téléphone", "tel")}
-            {champ("chantier", "Adresse du chantier")}
-          </div>
-        </div>
-
-        <h2>Détail des travaux</h2>
-
+      <div className="tableau">
         <table>
           <thead>
             <tr>
-              <th style={{width:"42%"}}>Désignation</th>
-              <th style={{width:"12%"}}>Qté</th>
-              <th style={{width:"19%"}}>PU HT</th>
+              <th>Désignation</th>
+              <th>Quantité</th>
+              <th>Prix HT</th>
               <th>Total HT</th>
-              <th className="no-print"
-                style={{width:"8%"}}></th>
+              <th></th>
             </tr>
           </thead>
 
           <tbody>
-            {d.lignes.map((l,i) => (
+            {devis.lignes.map((l, i) => (
               <tr key={i}>
                 <td>
-                  <textarea
-                    aria-label="Description"
+                  <input
                     value={l.description}
+                    placeholder="Prestation"
                     onChange={e =>
-                      modL(i,"description",e.target.value)
+                      modL(i, {
+                        description: e.target.value
+                      })
                     }
                   />
-                  <span className="print-only">
-                    {l.description}
-                  </span>
                 </td>
 
                 <td>
                   <input
-                    aria-label="Quantité"
                     type="number"
                     min="0"
-                    step="0.01"
-                    value={l.quantite || ""}
+                    step="any"
+                    value={l.quantite}
                     onChange={e =>
-                      modL(i,"quantite",Number(e.target.value))
+                      modL(i, {
+                        quantite: Number(e.target.value)
+                      })
                     }
                   />
-                  <span className="print-only">
-                    {l.quantite}
-                  </span>
                 </td>
 
                 <td>
                   <input
-                    aria-label="Prix HT"
                     type="number"
                     min="0"
                     step="0.01"
-                    value={l.prix || ""}
-                    placeholder="0"
+                    value={l.prix}
                     onChange={e =>
-                      modL(i,"prix",Number(e.target.value))
+                      modL(i, {
+                        prix: Number(e.target.value)
+                      })
                     }
                   />
-                  <span className="print-only">
-                    {euro(l.prix)}
-                  </span>
                 </td>
 
-                <td>{euro(arr(l.quantite*l.prix))}</td>
+                <td>
+                  {euro(l.quantite * l.prix)}
+                </td>
 
-                <td className="no-print">
-                  <button className="supprimer"
-                    onClick={() => mod(
-                      "lignes",
-                      d.lignes.filter((_,j) => j !== i)
-                    )}>
-                    X
+                <td>
+                  <button
+                    className="effacer"
+                    onClick={() => retirer(i)}
+                  >
+                    ✕
                   </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
 
-        <button className="no-print"
-          onClick={() =>
-            mod("lignes",[...d.lignes,ligne()])
-          }>
-          + Ajouter une prestation
-        </button>
+      <button className="ajout" onClick={ajouter}>
+        + Ajouter une prestation
+      </button>
 
-        <div className="totaux">
-          <label className="no-print">
-            Taux de TVA
-            <select value={d.tva}
-              onChange={e =>
-                mod("tva",Number(e.target.value))
-              }>
-              {[0,5.5,10,20].map(t => (
-                <option key={t} value={t}>
-                  {t} %
-                </option>
-              ))}
-            </select>
-          </label>
+      <div className="totaux">
+        <p>Total HT : {euro(ht)}</p>
 
-          <div className="total-ligne">
-            <span>Total HT</span>
-            <strong>{euro(ht)}</strong>
+        <label>
+          TVA
+          <select
+            value={devis.tva}
+            onChange={e =>
+              modifier("tva", Number(e.target.value))
+            }
+          >
+            <option value={0}>0 %</option>
+            <option value={5.5}>5,5 %</option>
+            <option value={10}>10 %</option>
+            <option value={20}>20 %</option>
+          </select>
+        </label>
+
+        <p>Montant TVA : {euro(montantTva)}</p>
+
+        <h2>Total TTC : {euro(ttc)}</h2>
+      </div>
+
+      <section className="historique">
+        <h2>Historique des devis</h2>
+
+        {historique.map(d => (
+          <div className="ancien" key={d.id}>
+            <strong>
+              {d.numero} — {d.client}
+            </strong>
+
+            <button onClick={() => setDevis(d)}>
+              Ouvrir
+            </button>
+
+            <button onClick={() => supprimer(d.id)}>
+              Supprimer
+            </button>
           </div>
-
-          <div className="total-ligne">
-            <span>TVA ({d.tva} %)</span>
-            <strong>{euro(taxe)}</strong>
-          </div>
-
-          <div className="total-ligne ttc">
-            <span>Total TTC</span>
-            <span>{euro(ttc)}</span>
-          </div>
-        </div>
-
-        <h2>Conditions de règlement</h2>
-
-        {champ("paiement","Modalités de paiement","textarea")}
-
-        <div className="signature">
-          <strong>Bon pour accord</strong>
-          <p>Date et signature du client :</p>
-        </div>
-
-        <footer className="pied">
-          SANI-SERVICES68 — Plomberie et rénovation
-          <br />
-          06 83 94 59 80 — Saniservices68@gmail.com
-          <br />
-          Merci pour votre confiance.
-        </footer>
+        ))}
       </section>
-    </main>
-  );
-}
-    useEffect(() => {charger();
-  }, []);
 
-  async function charger() {
-    try {
-      const { data: auth, error: authError } =
-        await supabase.auth.getUser();
-
-      if (authError || !auth.user) {
-        setMsg("Connectez-vous pour accéder aux devis.");
-        return;
-      }
-
-      setUserId(auth.user.id);
-
-      const { data, error } = await supabase
-        .from("quotes")
-        .select("id, data")
-        .eq("user_id", auth.user.id)
-        .order("created_at", { ascending: false });
-
-      if (error) throw error;
-
-      const liste: Devis[] = (data || [])
-        .filter(x => x.data && Array.isArray(x.data.lignes))
-        .map(x => ({
-          ...x.data,
-          id: x.id
-        }));
-
-      setH(liste);
-      setD(nouveau(numeroSuivant(liste)));
-      setPret(true);
-      setMsg("Devis connectés à Supabase.");
-    } catch (e: any) {
-      setMsg("Erreur : " + e.message);
-    }
-  }
-
-  function mod<K extends keyof Devis>(
-    k: K, v: Devis[K]
-  ) {
-    setD(x => ({ ...x, [k]: v }));
-  }
-
-  function modL(
-    i: number,
-    k: keyof Ligne,
-    v: string | number
-  ) {
-    setD(x => ({
-      ...x,
-      lignes: x.lignes.map((l, j) =>
-        i === j ? { ...l, [k]: v } : l
-      )
-    }));
-  }
-
-  async function enregistrer() {
-    if (!userId || occupe) return;
-
-    if (
-      !d.client.trim() ||
-      !d.lignes.length ||
-      d.lignes.some(l =>
-        !l.description.trim() ||
-        !Number.isFinite(l.quantite) ||
-        !Number.isFinite(l.prix) ||
-        l.quantite <= 0 ||
-        l.prix < 0
-      )
-    ) {
-      setMsg("Vérifiez le client et les prestations.");
-      return;
-    }
-
-    setOccupe(true);
-
-    try {
-      const doc = {
-        ...d,
-        id: d.id || crypto.randomUUID(),
-        numero: d.id
-          ? d.numero
-          : numeroSuivant(h)
-      };
-
-      const valeurs = {
-        quote_number: doc.numero,
-        description: doc.chantier || doc.client,
-        amount: calcul(doc).ttc,
-        data: doc
-      };
-
-      const requete = d.id
-        ? supabase.from("quotes")
-            .update(valeurs)
-            .eq("id", doc.id)
-            .eq("user_id", userId)
-        : supabase.from("quotes")
-            .insert({
-              ...valeurs,
-              id: doc.id,
-              user_id: userId,
-              status: "draft"
-            });
-
-      const { data, error } = await requete
-        .select("id")
-        .single();
-
-      if (error) throw error;
-      if (!data) throw new Error("Devis non enregistré.");
-
-      setH(x => [
-        doc,
-        ...x.filter(a => a.id !== doc.id)
-      ]);
-
-      setD(doc);
-      setMsg("Devis enregistré dans Supabase !");
-    } catch (e: any) {
-      setMsg("Erreur : " + e.message);
-    } finally {
-      setOccupe(false);
-    }
-  }
-
-  function creer() {
-    if (!confirm("Créer un nouveau devis ?")) return;
-    setD(nouveau(numeroSuivant(h)));
-    setVoir(false);
-    setMsg("Nouveau devis.");
-  }
-
-  async function supprimer(id: string) {
-    if (occupe || !userId) return;
-    if (!confirm("Supprimer définitivement ce devis ?")) return;
-
-    setOccupe(true);
-
-    try {
-      const { error } = await supabase
-        .from("quotes")
-        .delete()
-        .eq("id", id)
-        .eq("user_id", userId)
-        .select("id")
-        .single();
-
-      if (error) throw error;
-
-      const suite = h.filter(x => x.id !== id);
-      setH(suite);
-
-      if (d.id === id) {
-        setD(nouveau(numeroSuivant(suite)));
-      }
-
-      setMsg("Devis supprimé.");
-    } catch (e: any) {
-      setMsg("Erreur : " + e.message);
-    } finally {
-      setOccupe(false);
-    }
-  }
-
-  const { ht, taxe, ttc } = calcul(d);
-
-  function champ(
-    k: "numero" | "date" | "validite" | "client" |
-       "adresse" | "telephone" | "chantier" | "paiement",
-    label: string,
-    type = "text"
-  ) {
-    return (
-      <label>
-        {label}
-        {type === "textarea" ? (
-          <textarea
-            value={d[k]}
-            onChange={e => mod(k, e.target.value)}
-          />
-        ) : (
-          <input
-            type={type}
-            readOnly={k === "numero"}
-            value={d[k]}
-            onChange={e => mod(k, e.target.value)}
-          />
-        )}
-        <span className="print-only">
-          {k === "date"
-            ? d[k].split("-").reverse().join("/")
-            : d[k]}
-        </span>
-      </label>
-    );
-  }
-
-  return (
-    <main className="page">
-      <style>{`
+      <style jsx>{`
         .page {
-          background:#eee;
-          color:#171717;
-          font-family:Arial,sans-serif;
-          padding:12px;
-          min-height:100vh;
+          max-width: 1100px;
+          margin: auto;
+          padding: 20px;
+          background: #ffffff;
+          color: #111111;
+          font-family: Arial, sans-serif;
         }
-        .page * {box-sizing:border-box}
-        .devis,.menu,.historique,.message {
-          max-width:794px;
-          margin:0 auto 12px;
+
+        h1 {
+          color: #111111;
+          font-size: 30px;
         }
-        .devis,.historique,.message {
-          background:white;
-          padding:22px;
+
+        .actions {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 10px;
         }
-        .entete {
-          background:#ffcc00;
-          padding:15px;
-          border-bottom:5px solid black;
-          margin-bottom:15px;
+
+        button {
+          background: #111111;
+          color: white;
+          border: none;
+          padding: 12px 16px;
+          border-radius: 8px;
+          cursor: pointer;
         }
-        .page h1 {
-          font-size:26px;
-          font-weight:900;
-          margin:0 0 5px;
+
+        .vocal {
+          background: #facc15;
+          color: black;
+          font-weight: bold;
         }
-        .page h2 {
-          font-size:17px;
-          font-weight:bold;
-          margin:12px 0 6px;
+
+        .champs {
+          display: grid;
+          grid-template-columns:
+            repeat(auto-fit, minmax(200px, 1fr));
+          gap: 15px;
         }
-        .page p {
-          font-size:12px;
-          margin:3px 0;
+
+        label {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
         }
-        .colonnes {
-          display:grid;
-          grid-template-columns:1fr 1fr;
-          gap:15px;
+
+        input, select {
+          width: 100%;
+          box-sizing: border-box;
+          border: 1px solid #cccccc;
+          border-radius: 6px;
+          padding: 10px;
+          background: white;
+          color: black;
         }
-        .page label {
-          display:block;
-          font-size:12px;
-          font-weight:bold;
-          margin-top:6px;
+
+        .tableau {
+          overflow-x: auto;
         }
-        .page input,.page textarea,.page select {
-          width:100%;
-          min-width:0;
-          border:1px solid #ccc;
-          border-radius:4px;
-          padding:7px;
-          margin:3px 0;
-          background:white;
-          color:black;
-          font:13px Arial;
+
+        table {
+          width: 100%;
+          min-width: 600px;
+          border-collapse: collapse;
         }
-        .page textarea {
-          resize:none;
-          min-height:45px;
+
+        th, td {
+          padding: 8px;
+          border-bottom: 1px solid #dddddd;
+          text-align: left;
         }
-        .page table {
-          width:100%;
-          border-collapse:collapse;
-          table-layout:fixed;
-          font-size:12px;
-          margin-top:8px;
+
+        .ajout {
+          margin-top: 15px;
         }
-        .page th {
-          background:#171717;
-          color:white;
-          padding:8px 3px;
+
+        .effacer {
+          background: #b91c1c;
         }
-        .page td {
-          border-bottom:1px solid #ddd;
-          padding:4px;
-          overflow-wrap:anywhere;
-        }
-        .page button {
-          border:0;
-          border-radius:5px;
-          background:#ffcc00;
-          color:black;
-          font-weight:bold;
-          padding:12px;
-          margin:4px 0;
-          cursor:pointer;
-        }
-        .page button:disabled {opacity:.5}
-        .page .supprimer {
-          background:#b91c1c;
-          color:white;
-          padding:7px;
-        }
-        .page .vert {background:#15803d;color:white}
-        .page .noir {background:black;color:white}
-        .menu {
-          display:flex;
-          flex-wrap:wrap;
-          gap:8px;
-        }
-        .menu button {flex:1 1 140px}
-        .ancien {
-          border-bottom:1px solid #ddd;
-          padding:10px 0;
-        }
-        .ancien button {margin-right:8px}
+
         .totaux {
-          max-width:310px;
-          margin:12px 0 12px auto;
-        }
-        .total-ligne {
-          display:flex;
-          justify-content:space-between;
-          padding:7px;
-          border-bottom:1px solid #ddd;
-          font-size:13px;
-        }
-        .ttc {
-          background:#ffcc00;
-          font-size:18px;
-          font-weight:bold;
-        }
-        .signature {
-          border:1px solid #999;
-          min-height:80px;
-          padding:10px;
-          margin-top:10px;
-        }
-        .pied {
-          border-top:3px solid #ffcc00;
-          margin-top:12px;
-          padding-top:7px;
-          text-align:center;
-          font-size:10px;
-        }
-        .print-only {display:none!important}
-
-        @media screen and (max-width:600px) {
-          .page {padding:5px}
-          .devis {padding:10px}
-          .colonnes {grid-template-columns:1fr}
-          .page td {padding:2px}
-          .page td input {padding:3px}
+          margin: 25px 0 25px auto;
+          padding: 20px;
+          background: #f3f4f6;
+          border-radius: 10px;
+          max-width: 350px;
         }
 
-        @page {
-          size:A4 portrait;
-          margin:10mm;
+        .message {
+          color: #166534;
+        }
+
+        .ancien {
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 10px;
+          padding: 12px 0;
+          border-bottom: 1px solid #dddddd;
         }
 
         @media print {
-          html,body {
-            margin:0!important;
-            padding:0!important;
-            background:white!important;
-            height:auto!important;
+          .actions,
+          .historique,
+          .ajout,
+          .effacer,
+          .message {
+            display: none !important;
           }
+
           .page {
-            background:white!important;
-            padding:0!important;
-            margin:0!important;
-            min-height:0!important;
-            height:auto!important;
-            font-size:11px;
+            padding: 0;
           }
-          .page .no-print,
-          .page input,
-          .page textarea,
-          .page select,
-          .page button {
-            display:none!important;
+
+          input, select {
+            border: none;
           }
-          #document-devis {
-            width:100%!important;
-            max-width:none!important;
-            margin:0!important;
-            padding:0!important;
+
+          table {
+            min-width: 0;
           }
-          .page .print-only {
-            display:block!important;
-            padding:2px 0!important;
-            font-weight:normal;
-            white-space:pre-wrap;
-            overflow-wrap:anywhere;
-          }
-          .colonnes {
-            grid-template-columns:1fr 1fr!important;
-            gap:12px;
-          }
-          .entete {
-            padding:10px;
-            margin-bottom:10px;
-          }
-          .page h1 {font-size:23px}
-          .page h2 {
-            font-size:14px;
-            margin:9px 0 4px;
-            break-after:avoid;
-          }
-          .page p {font-size:11px}
-          .page label {font-size:11px}
-          .page table {font-size:11px}
-          .page td {padding:5px 3px}
-          .page th:nth-child(1) {width:45%!important}
-          .page th:nth-child(2) {width:12%!important}
-          .page th:nth-child(3) {width:21%!important}
-          .page th:nth-child(4) {width:22%!important}
-          .signature {min-height:65px}
-          tr,.totaux,.signature,.pied {
-            break-inside:avoid;
-          }
-          * {
-            -webkit-print-color-adjust:exact;
-            print-color-adjust:exact;
+
+          .tableau {
+            overflow: visible;
           }
         }
       `}</style>
-
-      <div className="menu no-print">
-        {!pret && (
-          <button onClick={() =>
-            window.location.href = "/login"
-          }>
-            Se connecter
-          </button>
-        )}
-
-        <button disabled={!pret || occupe}
-          onClick={creer}>
-          + Nouveau devis
-        </button>
-<button
-  onClick={lancerVocal}
-  disabled={ecoute}
->
-  {ecoute ? "🎙️ Écoute en cours..." : "🎤 Commande vocale"}
-</button>
-        <button className="vert"
-          disabled={!pret || occupe}
-          onClick={enregistrer}>
-          {occupe ? "Patientez..." : "Enregistrer"}
-        </button>
-
-        <button disabled={!pret || occupe}
-          onClick={() => setVoir(!voir)}>
-          Historique ({h.length})
-        </button>
-
-        <button className="noir"
-          disabled={!pret || occupe}
-          onClick={() => window.print()}>
-          Imprimer / PDF
-        </button>
-      </div>
-
-      {msg && (
-        <div className="message no-print" role="status">
-          {msg}
-        </div>
-      )}
-
-      {voir && (
-        <section className="historique no-print">
-          <h2>Historique des devis</h2>
-
-          {!h.length && <p>Aucun devis enregistré.</p>}
-
-          {h.map(x => (
-            <div className="ancien" key={x.id}>
-              <strong>{x.numero} — {x.client}</strong>
-              <p>{x.date} — {euro(calcul(x).ttc)} TTC</p>
-
-              <button disabled={occupe}
-                onClick={() => {
-                  if (confirm("Remplacer le devis actuel ?")) {
-                    setD(x);
-                    setVoir(false);
-                    setMsg("Devis chargé.");
-                  }
-                }}>
-                Ouvrir / Modifier
-              </button>
-
-              <button className="supprimer"
-                disabled={occupe}
-                onClick={() => supprimer(x.id)}>
-                Supprimer
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
-
-      <section id="document-devis" className="devis">
-        <header className="entete">
-          <h1>SANI-SERVICES68</h1>
-          <strong>Plomberie &amp; Rénovation</strong>
-          <p>Salle de bain clé en main</p>
-          <p>Neuf et rénovation</p>
-        </header>
-
-        <div className="colonnes">
-          <div>
-            <strong>SANI-SERVICES68</strong>
-            <p>7 rue Jacques d&apos;Alsace</p>
-            <p>68190 Ensisheim</p>
-            <p>Tél. : 06 83 94 59 80</p>
-            <p>Saniservices68@gmail.com</p>
-            <p>SIRET : 809 512 973 00029</p>
-          </div>
-
-          <div>
-            <h2>DEVIS</h2>
-            {champ("numero", "Numéro de devis")}
-            {champ("date", "Date", "date")}
-            {champ("validite", "Validité du devis")}
-          </div>
-        </div>
-
-        <h2>Informations client</h2>
-
-        <div className="colonnes">
-          <div>
-            {champ("client", "Nom du client")}
-            {champ("adresse", "Adresse du client", "textarea")}
-          </div>
-
-          <div>
-            {champ("telephone", "Téléphone", "tel")}
-            {champ("chantier", "Adresse du chantier")}
-          </div>
-        </div>
-
-        <h2>Détail des travaux</h2>
-
-        <table>
-          <thead>
-            <tr>
-              <th style={{width:"42%"}}>Désignation</th>
-              <th style={{width:"12%"}}>Qté</th>
-              <th style={{width:"19%"}}>PU HT</th>
-              <th>Total HT</th>
-              <th className="no-print"
-                style={{width:"8%"}}></th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {d.lignes.map((l,i) => (
-              <tr key={i}>
-                <td>
-                  <textarea
-                    aria-label="Description"
-                    value={l.description}
-                    onChange={e =>
-                      modL(i,"description",e.target.value)
-                    }
-                  />
-                  <span className="print-only">
-                    {l.description}
-                  </span>
-                </td>
-
-                <td>
-                  <input
-                    aria-label="Quantité"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={l.quantite || ""}
-                    onChange={e =>
-                      modL(i,"quantite",Number(e.target.value))
-                    }
-                  />
-                  <span className="print-only">
-                    {l.quantite}
-                  </span>
-                </td>
-
-                <td>
-                  <input
-                    aria-label="Prix HT"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={l.prix || ""}
-                    placeholder="0"
-                    onChange={e =>
-                      modL(i,"prix",Number(e.target.value))
-                    }
-                  />
-                  <span className="print-only">
-                    {euro(l.prix)}
-                  </span>
-                </td>
-
-                <td>{euro(arr(l.quantite*l.prix))}</td>
-
-                <td className="no-print">
-                  <button className="supprimer"
-                    onClick={() => mod(
-                      "lignes",
-                      d.lignes.filter((_,j) => j !== i)
-                    )}>
-                    X
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        <button className="no-print"
-          onClick={() =>
-            mod("lignes",[...d.lignes,ligne()])
-          }>
-          + Ajouter une prestation
-        </button>
-
-        <div className="totaux">
-          <label className="no-print">
-            Taux de TVA
-            <select value={d.tva}
-              onChange={e =>
-                mod("tva",Number(e.target.value))
-              }>
-              {[0,5.5,10,20].map(t => (
-                <option key={t} value={t}>
-                  {t} %
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="total-ligne">
-            <span>Total HT</span>
-            <strong>{euro(ht)}</strong>
-          </div>
-
-          <div className="total-ligne">
-            <span>TVA ({d.tva} %)</span>
-            <strong>{euro(taxe)}</strong>
-          </div>
-
-          <div className="total-ligne ttc">
-            <span>Total TTC</span>
-            <span>{euro(ttc)}</span>
-          </div>
-        </div>
-
-        <h2>Conditions de règlement</h2>
-
-        {champ("paiement","Modalités de paiement","textarea")}
-
-        <div className="signature">
-          <strong>Bon pour accord</strong>
-          <p>Date et signature du client :</p>
-        </div>
-
-        <footer className="pied">
-          SANI-SERVICES68 — Plomberie et rénovation
-          <br />
-          06 83 94 59 80 — Saniservices68@gmail.com
-          <br />
-          Merci pour votre confiance.
-        </footer>
-      </section>
     </main>
   );
 }
