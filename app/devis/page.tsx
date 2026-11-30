@@ -538,7 +538,12 @@ const [ecoute, setEcoute] = useState(false);
           onClick={creer}>
           + Nouveau devis
         </button>
-
+<button
+  onClick={lancerVocal}
+  disabled={ecoute}
+>
+  {ecoute ? "🎙️ Écoute en cours..." : "🎤 Commande vocale"}
+</button>
         <button className="vert"
           disabled={!pret || occupe}
           onClick={enregistrer}>
