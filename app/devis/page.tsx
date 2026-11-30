@@ -98,7 +98,9 @@ const [ecoute, setEcoute] = useState(false);
 
   reconnaissance.onresult = (event: any) => {
   const texte = event.results[0][0].transcript;
-  modL(0, "description", texte);
+  const prix = texte.match(/(\d+(?:[.,]\d+)?)\s*euros?/i);
+modL(0, "description", texte.replace(/(?:à\s+)?\d+(?:[.,]\d+)?\s*euros?/i, "").trim());
+if (prix) modL(0, "prix", Number(prix[1].replace(",", ".")));
 
   };
 
