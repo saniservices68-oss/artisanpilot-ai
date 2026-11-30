@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, useEffect } from "react";
@@ -8,6 +7,17 @@ type Ligne = {
   description: string;
   quantite: number;
   prix: number;
+};
+
+type Entreprise = {
+  nom: string;
+  adresse: string;
+  siret: string;
+  telephone: string;
+  email: string;
+  tva: string;
+  assurance: string;
+  logo: string;
 };
 
 type Devis = {
@@ -22,6 +32,17 @@ type Devis = {
   validite: string;
   paiement: string;
   lignes: Ligne[];
+};
+
+const entrepriseVide: Entreprise = {
+  nom: "",
+  adresse: "",
+  siret: "",
+  telephone: "",
+  email: "",
+  tva: "",
+  assurance: "",
+  logo: ""
 };
 
 const ligne = (): Ligne => ({
@@ -52,19 +73,26 @@ const euro = (n: number) =>
 
 export default function Page() {
   const [devis, setDevis] = useState<Devis>(nouveau);
-  const [historique, setHistorique] = useState<Devis[]>([]);
+  const [entreprise, setEntreprise] =
+    useState<Entreprise>(entrepriseVide);
+  const [historique, setHistorique] =
+    useState<Devis[]>([]);
   const [message, setMessage] = useState("");
   const [ecoute, setEcoute] = useState(false);
   const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
   const [chargement, setChargement] = useState(true);
   const [enCours, setEnCours] = useState(false);
+  const [parametres, setParametres] = useState(false);
 
   const ht = devis.lignes.reduce(
     (total, l) => total + l.quantite * l.prix, 0
   );
 
-  const montantTva = ht * devis.tva / 100;
+  const montantTva = Math.round(
+    ht * devis.tva
+  ) / 100;
+
   const ttc = ht + montantTva;
 
   async function charger(uid: string) {
@@ -92,9 +120,29 @@ export default function Page() {
         return;
       }
 
-      setUserId(data.user.id);
+      const uid = data.user.id;
+
+      setUserId(uid);
       setEmail(data.user.email || "");
-      await charger(data.user.id);
+
+      try {
+        const sauvegarde = localStorage.getItem(
+          "entreprise-" + uid
+        );
+
+        if (sauvegarde) {
+          setEntreprise({
+            ...entrepriseVide,
+            ...JSON.parse(sauvegarde)
+          });
+        }
+      } catch {
+        setMessage(
+          "Impossible de charger les coordonnées."
+        );
+      }
+
+      await charger(uid);
       setChargement(false);
     }
 
@@ -102,7 +150,7 @@ export default function Page() {
 
     const { data: abonnement } =
       supabase.auth.onAuthStateChange(
-        (event) => {
+        event => {
           if (event === "SIGNED_OUT") {
             window.location.replace("/login");
           }
@@ -113,6 +161,48 @@ export default function Page() {
       abonnement.subscription.unsubscribe();
     };
   }, []);
+
+  function sauverEntreprise() {
+    try {
+      localStorage.setItem(
+        "entreprise-" + userId,
+        JSON.stringify(entreprise)
+      );
+
+      setMessage("Coordonnées enregistrées !");
+      setParametres(false);
+    } catch {
+      setMessage(
+        "Enregistrement impossible. Logo trop volumineux ?"
+      );
+    }
+  }
+
+  function chargerLogo(fichier?: File) {
+    if (!fichier) return;
+
+    if (!["image/png", "image/jpeg", "image/webp"]
+      .includes(fichier.type)) {
+      setMessage("Choisissez une image PNG, JPG ou WebP.");
+      return;
+    }
+
+    if (fichier.size > 2000000) {
+      setMessage("Le logo doit faire moins de 2 Mo.");
+      return;
+    }
+
+    const lecteur = new FileReader();
+
+    lecteur.onload = () => {
+      setEntreprise(e => ({
+        ...e,
+        logo: String(lecteur.result)
+      }));
+    };
+
+    lecteur.readAsDataURL(fichier);
+  }
 
   async function deconnexion() {
     const { error } = await supabase.auth.signOut();
@@ -224,7 +314,7 @@ export default function Page() {
     if (devis.id === id) setDevis(nouveau());
 
     setMessage("Devis supprimé.");
-    charger(userId);
+    await charger(userId);
   }
 
   function lancerVocal() {
@@ -360,6 +450,17 @@ export default function Page() {
     }
   }
 
+  function imprimer() {
+    if (!entreprise.nom.trim() || !devis.client.trim()) {
+      setMessage(
+        "Renseignez votre entreprise et votre client."
+      );
+      return;
+    }
+
+    window.print();
+  }
+
   const champs = [
     ["numero", "Numéro du devis"],
     ["date", "Date"],
@@ -369,6 +470,16 @@ export default function Page() {
     ["chantier", "Chantier"],
     ["validite", "Validité"],
     ["paiement", "Paiement"]
+  ] as const;
+
+  const champsEntreprise = [
+    ["nom", "Nom de l'entreprise"],
+    ["adresse", "Adresse complète"],
+    ["siret", "SIRET"],
+    ["telephone", "Téléphone"],
+    ["email", "Email"],
+    ["tva", "Numéro TVA intracommunautaire"],
+    ["assurance", "Assurance professionnelle"]
   ] as const;
 
   if (chargement) {
@@ -384,201 +495,363 @@ export default function Page() {
 
   return (
     <main className="page">
-      <h1>ArtisanPilot AI</h1>
 
-      <div className="compte">
-        <span>Connecté : {email}</span>
-        <button onClick={deconnexion}>
-          Déconnexion
+      <div className="interface">
+
+        <h1>ArtisanPilot AI</h1>
+
+        <div className="compte">
+          <span>Connecté : {email}</span>
+          <button onClick={deconnexion}>
+            Déconnexion
+          </button>
+        </div>
+
+        <h2>Création de devis</h2>
+
+        <div className="actions">
+
+          <button onClick={() =>
+            setParametres(!parametres)
+          }>
+            ⚙️ Mon entreprise
+          </button>
+
+          <button onClick={() => {
+            setDevis(nouveau());
+            setMessage("");
+          }}>
+            Nouveau devis
+          </button>
+
+          <button
+            className="vocal"
+            onClick={lancerVocal}
+            disabled={ecoute}
+          >
+            {ecoute
+              ? "🎙️ Écoute en cours..."
+              : "🎤 Commande vocale"}
+          </button>
+
+          <button
+            onClick={enregistrer}
+            disabled={enCours}
+          >
+            {enCours
+              ? "Enregistrement..."
+              : "Enregistrer"}
+          </button>
+
+          <button onClick={imprimer}>
+            📄 PDF / Imprimer
+          </button>
+
+        </div>
+
+        <p className="message">{message}</p>
+
+        {parametres && (
+          <section className="parametres">
+
+            <h2>Mon entreprise</h2>
+
+            <div className="champs">
+              {champsEntreprise.map(([cle, titre]) => (
+                <label key={cle}>
+                  {titre}
+                  <input
+                    value={entreprise[cle]}
+                    onChange={e =>
+                      setEntreprise(v => ({
+                        ...v,
+                        [cle]: e.target.value
+                      }))
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+
+            <label>
+              Logo de votre entreprise
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={e =>
+                  chargerLogo(e.target.files?.[0])
+                }
+              />
+            </label>
+
+            {entreprise.logo && (
+              <div>
+                <img
+                  src={entreprise.logo}
+                  alt="Logo entreprise"
+                  className="logo"
+                />
+                <button onClick={() =>
+                  setEntreprise(e => ({
+                    ...e,
+                    logo: ""
+                  }))
+                }>
+                  Retirer le logo
+                </button>
+              </div>
+            )}
+
+            <button onClick={sauverEntreprise}>
+              Enregistrer mon entreprise
+            </button>
+
+          </section>
+        )}
+
+        <div className="champs">
+          {champs.map(([cle, titre]) => (
+            <label key={cle}>
+              {titre}
+              <input
+                type={cle === "date" ? "date" : "text"}
+                value={devis[cle]}
+                onChange={e =>
+                  modifier(cle, e.target.value)
+                }
+              />
+            </label>
+          ))}
+        </div>
+
+        <h2>Prestations</h2>
+
+        <div className="tableau">
+          <table>
+            <thead>
+              <tr>
+                <th>Désignation</th>
+                <th>Quantité</th>
+                <th>Prix HT</th>
+                <th>Total HT</th>
+                <th></th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {devis.lignes.map((l, i) => (
+                <tr key={i}>
+                  <td>
+                    <input
+                      value={l.description}
+                      placeholder="Prestation"
+                      onChange={e =>
+                        modL(i, {
+                          description: e.target.value
+                        })
+                      }
+                    />
+                  </td>
+
+                  <td>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={l.quantite}
+                      onChange={e =>
+                        modL(i, {
+                          quantite: Number(e.target.value)
+                        })
+                      }
+                    />
+                  </td>
+
+                  <td>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={l.prix}
+                      onChange={e =>
+                        modL(i, {
+                          prix: Number(e.target.value)
+                        })
+                      }
+                    />
+                  </td>
+
+                  <td>
+                    {euro(l.quantite * l.prix)}
+                  </td>
+
+                  <td>
+                    <button
+                      className="effacer"
+                      onClick={() => retirer(i)}
+                    >
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <button className="ajout" onClick={ajouter}>
+          + Ajouter une prestation
         </button>
-      </div>
 
-      <h2>Création de devis</h2>
+        <div className="totaux">
+          <p>Total HT : {euro(ht)}</p>
 
-      <div className="actions">
-        <button onClick={() => {
-          setDevis(nouveau());
-          setMessage("");
-        }}>
-          Nouveau devis
-        </button>
-
-        <button
-          className="vocal"
-          onClick={lancerVocal}
-          disabled={ecoute}
-        >
-          {ecoute
-            ? "🎙️ Écoute en cours..."
-            : "🎤 Commande vocale"}
-        </button>
-
-        <button
-          onClick={enregistrer}
-          disabled={enCours}
-        >
-          {enCours
-            ? "Enregistrement..."
-            : "Enregistrer"}
-        </button>
-
-        <button onClick={() => window.print()}>
-          PDF / Imprimer
-        </button>
-      </div>
-
-      <p className="message">{message}</p>
-
-      <div className="champs">
-        {champs.map(([cle, titre]) => (
-          <label key={cle}>
-            {titre}
-            <input
-              type={cle === "date" ? "date" : "text"}
-              value={devis[cle]}
+          <label>
+            TVA
+            <select
+              value={devis.tva}
               onChange={e =>
-                modifier(cle, e.target.value)
+                modifier("tva", Number(e.target.value))
               }
-            />
+            >
+              <option value={0}>0 %</option>
+              <option value={5.5}>5,5 %</option>
+              <option value={10}>10 %</option>
+              <option value={20}>20 %</option>
+            </select>
           </label>
-        ))}
+
+          <p>Montant TVA : {euro(montantTva)}</p>
+          <h2>Total TTC : {euro(ttc)}</h2>
+        </div>
+
+        <section className="historique">
+          <h2>Historique des devis</h2>
+
+          {historique.map(d => (
+            <div className="ancien" key={d.id}>
+              <strong>
+                {d.numero} — {d.client}
+              </strong>
+
+              <button onClick={() => setDevis(d)}>
+                Ouvrir
+              </button>
+
+              <button onClick={() => supprimer(d.id)}>
+                Supprimer
+              </button>
+            </div>
+          ))}
+        </section>
+
       </div>
 
-      <h2>Prestations</h2>
+      <article className="document">
 
-      <div className="tableau">
-        <table>
+        <header className="entete">
+
+          <div>
+            {entreprise.logo && (
+              <img
+                src={entreprise.logo}
+                alt="Logo"
+                className="logo"
+              />
+            )}
+
+            <h2>{entreprise.nom}</h2>
+
+            <p>{entreprise.adresse}</p>
+            <p>{entreprise.telephone}</p>
+            <p>{entreprise.email}</p>
+            <p>SIRET : {entreprise.siret}</p>
+
+            {entreprise.tva && (
+              <p>TVA : {entreprise.tva}</p>
+            )}
+          </div>
+
+          <div className="titreDevis">
+            <h1>DEVIS</h1>
+            <strong>{devis.numero}</strong>
+            <p>Date : {devis.date
+              .split("-").reverse().join("/")}</p>
+            <p>Validité : {devis.validite}</p>
+          </div>
+
+        </header>
+
+        <div className="clientPdf">
+          <strong>DESTINATAIRE</strong>
+          <h3>{devis.client}</h3>
+          <p>{devis.adresse}</p>
+          <p>{devis.telephone}</p>
+        </div>
+
+        <p className="chantier">
+          <strong>Chantier : </strong>
+          {devis.chantier}
+        </p>
+
+        <table className="tablePdf">
           <thead>
             <tr>
               <th>Désignation</th>
-              <th>Quantité</th>
-              <th>Prix HT</th>
+              <th>Qté</th>
+              <th>PU HT</th>
               <th>Total HT</th>
-              <th></th>
             </tr>
           </thead>
 
           <tbody>
             {devis.lignes.map((l, i) => (
               <tr key={i}>
-                <td>
-                  <input
-                    value={l.description}
-                    placeholder="Prestation"
-                    onChange={e =>
-                      modL(i, {
-                        description: e.target.value
-                      })
-                    }
-                  />
-                </td>
-
-                <td>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={l.quantite}
-                    onChange={e =>
-                      modL(i, {
-                        quantite: Number(e.target.value)
-                      })
-                    }
-                  />
-                </td>
-
-                <td>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={l.prix}
-                    onChange={e =>
-                      modL(i, {
-                        prix: Number(e.target.value)
-                      })
-                    }
-                  />
-                </td>
-
-                <td>
-                  {euro(l.quantite * l.prix)}
-                </td>
-
-                <td>
-                  <button
-                    className="effacer"
-                    onClick={() => retirer(i)}
-                  >
-                    ✕
-                  </button>
-                </td>
+                <td>{l.description}</td>
+                <td>{l.quantite}</td>
+                <td>{euro(l.prix)}</td>
+                <td>{euro(l.quantite * l.prix)}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
 
-      <button className="ajout" onClick={ajouter}>
-        + Ajouter une prestation
-      </button>
+        <div className="totalPdf">
+          <p>Total HT : <strong>{euro(ht)}</strong></p>
+          <p>TVA ({devis.tva} %) : {euro(montantTva)}</p>
+          <h2>Total TTC : {euro(ttc)}</h2>
+        </div>
 
-      <div className="totaux">
-        <p>Total HT : {euro(ht)}</p>
+        <div className="conditions">
+          <strong>Conditions de règlement</strong>
+          <p>{devis.paiement}</p>
 
-        <label>
-          TVA
-          <select
-            value={devis.tva}
-            onChange={e =>
-              modifier("tva", Number(e.target.value))
-            }
-          >
-            <option value={0}>0 %</option>
-            <option value={5.5}>5,5 %</option>
-            <option value={10}>10 %</option>
-            <option value={20}>20 %</option>
-          </select>
-        </label>
+          {entreprise.assurance && (
+            <p>Assurance : {entreprise.assurance}</p>
+          )}
+        </div>
 
-        <p>Montant TVA : {euro(montantTva)}</p>
+        <div className="signature">
+          <strong>Bon pour accord</strong>
+          <p>Date :</p>
+          <p>Signature du client :</p>
+        </div>
 
-        <h2>Total TTC : {euro(ttc)}</h2>
-      </div>
+        <footer>
+          {entreprise.nom} — SIRET : {entreprise.siret}
+        </footer>
 
-      <section className="historique">
-        <h2>Historique des devis</h2>
-
-        {historique.map(d => (
-          <div className="ancien" key={d.id}>
-            <strong>
-              {d.numero} — {d.client}
-            </strong>
-
-            <button onClick={() => setDevis(d)}>
-              Ouvrir
-            </button>
-
-            <button onClick={() => supprimer(d.id)}>
-              Supprimer
-            </button>
-          </div>
-        ))}
-      </section>
+      </article>
 
       <style jsx>{`
+
         .page {
           max-width: 1100px;
           margin: auto;
           padding: 20px;
-          background: #ffffff;
-          color: #111111;
+          background: white;
+          color: #111;
           font-family: Arial, sans-serif;
-        }
-
-        h1 {
-          color: #111111;
-          font-size: 30px;
         }
 
         .compte {
@@ -599,7 +872,7 @@ export default function Page() {
         }
 
         button {
-          background: #111111;
+          background: #111;
           color: white;
           border: none;
           padding: 12px 16px;
@@ -609,7 +882,6 @@ export default function Page() {
 
         button:disabled {
           opacity: 0.6;
-          cursor: not-allowed;
         }
 
         .vocal {
@@ -634,11 +906,29 @@ export default function Page() {
         input, select {
           width: 100%;
           box-sizing: border-box;
-          border: 1px solid #cccccc;
+          border: 1px solid #ccc;
           border-radius: 6px;
           padding: 10px;
           background: white;
           color: black;
+        }
+
+        .parametres {
+          background: #f3f4f6;
+          padding: 20px;
+          border-radius: 10px;
+          margin-bottom: 20px;
+        }
+
+        .parametres label {
+          margin-bottom: 15px;
+        }
+
+        .logo {
+          max-width: 160px;
+          max-height: 100px;
+          object-fit: contain;
+          margin-bottom: 10px;
         }
 
         .tableau {
@@ -652,8 +942,8 @@ export default function Page() {
         }
 
         th, td {
-          padding: 8px;
-          border-bottom: 1px solid #dddddd;
+          padding: 10px;
+          border-bottom: 1px solid #ddd;
           text-align: left;
         }
 
@@ -683,36 +973,143 @@ export default function Page() {
           flex-wrap: wrap;
           gap: 10px;
           padding: 12px 0;
-          border-bottom: 1px solid #dddddd;
+          border-bottom: 1px solid #ddd;
+        }
+
+        .document {
+          display: none;
         }
 
         @media print {
-          .compte,
-          .actions,
-          .historique,
-          .ajout,
-          .effacer,
-          .message {
+
+          @page {
+            size: A4;
+            margin: 15mm;
+          }
+
+          :global(body) {
+            margin: 0;
+            background: white !important;
+          }
+
+          .interface {
             display: none !important;
           }
 
           .page {
             padding: 0;
+            margin: 0;
+            max-width: none;
           }
 
-          input, select {
-            border: none;
+          .document {
+            display: block;
+            color: #111;
+            font-size: 11pt;
+            overflow-wrap: anywhere;
           }
 
-          table {
+          .document p {
+            margin: 5px 0;
+            white-space: pre-wrap;
+          }
+
+          .entete {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 20px;
+            border-bottom: 3px solid #111;
+            padding-bottom: 20px;
+          }
+
+          .titreDevis {
+            text-align: right;
+          }
+
+          .titreDevis h1 {
+            font-size: 32pt;
+            margin: 0 0 10px;
+          }
+
+          .clientPdf {
+            margin: 25px 0 25px auto;
+            padding: 15px;
+            width: 45%;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+          }
+
+          .chantier {
+            padding: 12px 0;
+          }
+
+          .tablePdf {
+            width: 100%;
             min-width: 0;
+            font-size: 10pt;
           }
 
-          .tableau {
-            overflow: visible;
+          .tablePdf thead {
+            display: table-header-group;
+          }
+
+          .tablePdf th {
+            background: #222;
+            color: white;
+            print-color-adjust: exact;
+            -webkit-print-color-adjust: exact;
+          }
+
+          .tablePdf tr {
+            break-inside: avoid;
+          }
+
+          .tablePdf td:first-child {
+            width: 50%;
+          }
+
+          .tablePdf td:not(:first-child) {
+            white-space: nowrap;
+          }
+
+          .totalPdf {
+            margin: 25px 0 25px auto;
+            padding: 15px;
+            width: 55%;
+            text-align: right;
+            border: 1px solid #ccc;
+            break-inside: avoid;
+          }
+
+          .totalPdf h2 {
+            font-size: 16pt;
+            border-top: 2px solid #111;
+            padding-top: 12px;
+          }
+
+          .conditions {
+            margin: 25px 0;
+          }
+
+          .signature {
+            border: 1px solid #aaa;
+            padding: 15px;
+            min-height: 100px;
+            break-inside: avoid;
+          }
+
+          footer {
+            margin-top: 30px;
+            border-top: 1px solid #ccc;
+            padding-top: 10px;
+            text-align: center;
+            font-size: 9pt;
           }
         }
+
       `}</style>
+
     </main>
   );
 }
