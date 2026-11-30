@@ -80,9 +80,29 @@ export default function PageDevis() {
   const [voir, setVoir] = useState(false);
   const [userId, setUserId] = useState("");
   const [occupe, setOccupe] = useState(false);
+const [ecoute, setEcoute] = useState(false);
+  function lancerVocal() {
+  const Speech =
+    (window as any).SpeechRecognition ||
+    (window as any).webkitSpeechRecognition;
 
-  useEffect(() => {
-    charger();
+  if (!Speech) {
+    alert("Micro non compatible");
+    return;
+  }
+
+  const reconnaissance = new Speech();
+  reconnaissance.lang = "fr-FR";
+  reconnaissance.onstart = () => setEcoute(true);
+  reconnaissance.onend = () => setEcoute(false);
+
+  reconnaissance.onresult = (event: any) => {
+    alert(event.results[0][0].transcript);
+  };
+
+  reconnaissance.start();
+  }
+    useEffect(() => {charger();
   }, []);
 
   async function charger() {
