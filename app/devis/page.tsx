@@ -55,6 +55,10 @@ export default function Page() {
   const [historique, setHistorique] = useState<Devis[]>([]);
   const [message, setMessage] = useState("");
   const [ecoute, setEcoute] = useState(false);
+  const [userId, setUserId] = useState("");
+  const [email, setEmail] = useState("");
+  const [chargement, setChargement] = useState(true);
+  const [enCours, setEnCours] = useState(false);
 
   const ht = devis.lignes.reduce(
     (total, l) => total + l.quantite * l.prix, 0
@@ -63,10 +67,11 @@ export default function Page() {
   const montantTva = ht * devis.tva / 100;
   const ttc = ht + montantTva;
 
-  async function charger() {
+  async function charger(uid: string) {
     const { data, error } = await supabase
       .from("quotes")
       .select("*")
+      .eq("user_id", uid)
       .order("date", { ascending: false });
 
     if (error) {
@@ -78,8 +83,47 @@ export default function Page() {
   }
 
   useEffect(() => {
-    charger();
+    async function verifierConnexion() {
+      const { data, error } =
+        await supabase.auth.getUser();
+
+      if (error || !data.user) {
+        window.location.replace("/login");
+        return;
+      }
+
+      setUserId(data.user.id);
+      setEmail(data.user.email || "");
+      await charger(data.user.id);
+      setChargement(false);
+    }
+
+    verifierConnexion();
+
+    const { data: abonnement } =
+      supabase.auth.onAuthStateChange(
+        (event) => {
+          if (event === "SIGNED_OUT") {
+            window.location.replace("/login");
+          }
+        }
+      );
+
+    return () => {
+      abonnement.subscription.unsubscribe();
+    };
   }, []);
+
+  async function deconnexion() {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+
+    window.location.replace("/login");
+  }
 
   function modifier<K extends keyof Devis>(
     cle: K,
@@ -115,39 +159,62 @@ export default function Page() {
   }
 
   async function enregistrer() {
-    const { id, ...contenu } = devis;
+    if (!userId || enCours) return;
 
-    const resultat = id
-      ? await supabase
-          .from("quotes")
-          .update(contenu)
-          .eq("id", id)
-          .select()
-          .single()
-      : await supabase
-          .from("quotes")
-          .insert(contenu)
-          .select()
-          .single();
-
-    if (resultat.error) {
-      setMessage(resultat.error.message);
+    if (!devis.client.trim()) {
+      setMessage("Veuillez renseigner le client.");
       return;
     }
 
-    if (resultat.data) setDevis(resultat.data);
+    setEnCours(true);
 
-    setMessage("Devis enregistré !");
-    charger();
+    const { id, ...contenu } = devis;
+
+    const valeurs = {
+      ...contenu,
+      user_id: userId
+    };
+
+    try {
+      const resultat = id
+        ? await supabase
+            .from("quotes")
+            .update(valeurs)
+            .eq("id", id)
+            .eq("user_id", userId)
+            .select()
+            .single()
+        : await supabase
+            .from("quotes")
+            .insert(valeurs)
+            .select()
+            .single();
+
+      if (resultat.error) {
+        setMessage(resultat.error.message);
+        return;
+      }
+
+      if (resultat.data) setDevis(resultat.data);
+
+      setMessage("Devis enregistré !");
+      await charger(userId);
+    } catch {
+      setMessage("Erreur pendant l'enregistrement.");
+    } finally {
+      setEnCours(false);
+    }
   }
 
   async function supprimer(id: string) {
+    if (!userId) return;
     if (!confirm("Supprimer ce devis ?")) return;
 
     const { error } = await supabase
       .from("quotes")
       .delete()
-      .eq("id", id);
+      .eq("id", id)
+      .eq("user_id", userId);
 
     if (error) {
       setMessage(error.message);
@@ -155,7 +222,9 @@ export default function Page() {
     }
 
     if (devis.id === id) setDevis(nouveau());
-    charger();
+
+    setMessage("Devis supprimé.");
+    charger(userId);
   }
 
   function lancerVocal() {
@@ -245,7 +314,7 @@ export default function Page() {
         ? Number(p2[1].replace(",", "."))
         : 0;
 
-      let description = original
+      const description = original
         .split(/quantit[eé]/i)[0]
         .split(/\bprix\b/i)[0]
         .replace(
@@ -302,9 +371,28 @@ export default function Page() {
     ["paiement", "Paiement"]
   ] as const;
 
+  if (chargement) {
+    return (
+      <main style={{
+        padding: 40,
+        textAlign: "center"
+      }}>
+        Vérification de la connexion...
+      </main>
+    );
+  }
+
   return (
     <main className="page">
       <h1>ArtisanPilot AI</h1>
+
+      <div className="compte">
+        <span>Connecté : {email}</span>
+        <button onClick={deconnexion}>
+          Déconnexion
+        </button>
+      </div>
+
       <h2>Création de devis</h2>
 
       <div className="actions">
@@ -325,8 +413,13 @@ export default function Page() {
             : "🎤 Commande vocale"}
         </button>
 
-        <button onClick={enregistrer}>
-          Enregistrer
+        <button
+          onClick={enregistrer}
+          disabled={enCours}
+        >
+          {enCours
+            ? "Enregistrement..."
+            : "Enregistrer"}
         </button>
 
         <button onClick={() => window.print()}>
@@ -488,6 +581,17 @@ export default function Page() {
           font-size: 30px;
         }
 
+        .compte {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 10px;
+          background: #facc15;
+          padding: 12px;
+          border-radius: 8px;
+        }
+
         .actions {
           display: flex;
           flex-wrap: wrap;
@@ -501,6 +605,11 @@ export default function Page() {
           padding: 12px 16px;
           border-radius: 8px;
           cursor: pointer;
+        }
+
+        button:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
         }
 
         .vocal {
@@ -578,6 +687,7 @@ export default function Page() {
         }
 
         @media print {
+          .compte,
           .actions,
           .historique,
           .ajout,
