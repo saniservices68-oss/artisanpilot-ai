@@ -451,15 +451,179 @@ export default function Page() {
   }
 
   function imprimer() {
-    if (!entreprise.nom.trim() || !devis.client.trim()) {
-      setMessage(
-        "Renseignez votre entreprise et votre client."
-      );
-      return;
+  if (!entreprise.nom.trim() || !devis.client.trim()) {
+    setMessage("Renseignez votre entreprise et votre client.");
+    return;
+  }
+
+  try {
+    const pdf = new jsPDF();
+    let y = 20;
+
+    const argent = (n: number) =>
+      n.toFixed(2).replace(".", ",") + " EUR";
+
+    function verifierPage(h: number) {
+      if (y + h > 280) {
+        pdf.addPage();
+        y = 20;
+      }
     }
 
-    window.print();
+    function texte(t: string, taille = 10) {
+      pdf.setFontSize(taille);
+      const lignes = pdf.splitTextToSize(t, 180);
+
+      for (const l of lignes) {
+        verifierPage(6);
+        pdf.text(l, 15, y);
+        y += 6;
+      }
+    }
+
+    pdf.setFillColor(250, 204, 21);
+    pdf.rect(0, 0, 210, 8, "F");
+
+    if (entreprise.logo) {
+      const image = pdf.getImageProperties(entreprise.logo);
+      const ratio = Math.min(45 / image.width, 25 / image.height);
+
+      pdf.addImage(
+        entreprise.logo,
+        image.fileType,
+        15,
+        y,
+        image.width * ratio,
+        image.height * ratio
+      );
+      y += 30;
+    }
+
+    texte(entreprise.nom, 18);
+    texte(entreprise.adresse);
+    texte("SIRET : " + entreprise.siret);
+    texte(entreprise.telephone);
+    texte(entreprise.email);
+
+    if (entreprise.tva) {
+      texte("TVA : " + entreprise.tva);
+    }
+
+    y += 8;
+
+    texte("DEVIS", 24);
+    texte(devis.numero, 12);
+    texte("Date : " + devis.date.split("-").reverse().join("/"));
+    texte("Validité : " + devis.validite);
+
+    y += 6;
+
+    texte("DESTINATAIRE", 13);
+    texte(devis.client);
+    texte(devis.adresse);
+    texte(devis.telephone);
+    texte("Chantier : " + devis.chantier);
+
+    y += 8;
+
+    function enteteTableau() {
+      pdf.setFillColor(25, 25, 25);
+      pdf.rect(15, y, 180, 10, "F");
+      pdf.setTextColor(255, 255, 255);
+      pdf.setFontSize(10);
+
+      pdf.text("Désignation", 18, y + 6);
+      pdf.text("Qté", 112, y + 6);
+      pdf.text("PU HT", 150, y + 6, { align: "right" });
+      pdf.text("Total HT", 192, y + 6, { align: "right" });
+
+      pdf.setTextColor(0, 0, 0);
+      y += 16;
+    }
+
+    verifierPage(22);
+    enteteTableau();
+
+    devis.lignes.forEach(l => {
+      pdf.setFontSize(10);
+      const description = pdf.splitTextToSize(l.description, 90);
+
+      description.forEach((partie: string, index: number) => {
+        if (y + 8 > 280) {
+          pdf.addPage();
+          y = 20;
+          enteteTableau();
+        }
+
+        pdf.text(partie, 18, y);
+
+        if (index === 0) {
+          pdf.text(String(l.quantite), 112, y);
+          pdf.text(argent(l.prix), 150, y, { align: "right" });
+          pdf.text(argent(l.quantite * l.prix), 192, y, { align: "right" });
+        }
+
+        y += 6;
+      });
+
+      pdf.setDrawColor(220, 220, 220);
+      pdf.line(15, y - 2, 195, y - 2);
+      y += 4;
+    });
+
+    verifierPage(45);
+    y += 8;
+
+    pdf.text("Total HT : " + argent(ht), 195, y, { align: "right" });
+    y += 8;
+
+    pdf.text("TVA (" + devis.tva + " %) : " + argent(montantTva), 195, y, { align: "right" });
+    y += 5;
+
+    pdf.setFillColor(250, 204, 21);
+    pdf.rect(105, y, 90, 14, "F");
+    pdf.setFontSize(14);
+
+    pdf.text("Total TTC : " + argent(ttc), 192, y + 9, { align: "right" });
+
+    y += 25;
+
+    texte("Conditions de règlement", 12);
+    texte(devis.paiement);
+
+    if (entreprise.assurance) {
+      texte("Assurance : " + entreprise.assurance);
+    }
+
+    y += 5;
+    verifierPage(45);
+
+    pdf.rect(15, y, 180, 40);
+    y += 8;
+
+    texte("Bon pour accord", 12);
+    texte("Date :");
+    texte("Signature du client :");
+
+    const pages = pdf.getNumberOfPages();
+
+    for (let i = 1; i <= pages; i++) {
+      pdf.setPage(i);
+      pdf.setFontSize(8);
+      pdf.text(
+        entreprise.nom + " - Page " + i + "/" + pages,
+        105,
+        290,
+        { align: "center" }
+      );
+    }
+
+    pdf.save(devis.numero + ".pdf");
+    setMessage("PDF téléchargé !");
+  } catch {
+    setMessage("Erreur pendant la création du PDF.");
   }
+}
 
   const champs = [
     ["numero", "Numéro du devis"],
