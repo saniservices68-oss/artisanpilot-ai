@@ -97,7 +97,9 @@ const [ecoute, setEcoute] = useState(false);
   reconnaissance.onend = () => setEcoute(false);
 
   reconnaissance.onresult = (event: any) => {
-    alert(event.results[0][0].transcript);
+  const texte = event.results[0][0].transcript;
+  modL(0, "description", texte);
+
   };
 
   reconnaissance.start();
