@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "../../lib/supabase";
-
+import { jsPDF } from "jspdf";
 type Ligne = {
   description: string;
   quantite: number;
