@@ -450,7 +450,7 @@ export default function Page() {
     }
   }
 
-  function imprimer() {
+ async function imprimer( 
   if (!entreprise.nom.trim() || !devis.client.trim()) {
     setMessage("Renseignez votre entreprise et votre client.");
     return;
