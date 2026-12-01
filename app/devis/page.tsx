@@ -666,7 +666,8 @@ function transformerEnFacture() {
 
   window.location.href = "/factures";
 }
-  const champsEntreprise = [
+
+const champsEntreprise = [
     ["nom", "Nom de l'entreprise"],
     ["adresse", "Adresse complète"],
     ["siret", "SIRET"],
@@ -736,7 +737,13 @@ function transformerEnFacture() {
               ? "Enregistrement..."
               : "Enregistrer"}
           </button>
+<button onClick={transformerEnFacture}>
+  🧾 Transformer en facture
+</button>
 
+<button onClick={() => window.location.href = "/factures"}>
+  📁 Factures
+</button>
     
 <button onClick={() => imprimer(false)}>
   📄 PDF / Imprimer
