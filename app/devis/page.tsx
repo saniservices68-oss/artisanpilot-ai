@@ -450,7 +450,7 @@ export default function Page() {
     }
   }
 
-  async function imprimer() {
+  async function imprimer(partager = false) {
   if (!entreprise.nom.trim() || !devis.client.trim()) {
     setMessage("Renseignez votre entreprise et votre client.");
     return;
@@ -623,15 +623,15 @@ export default function Page() {
   devis.numero + ".pdf",
   { type: "application/pdf" }
 );
-
-if (navigator.canShare?.({ files: [fichier] })) {
+if (partager && navigator.canShare?.({ files: [fichier] })) {
   await navigator.share({
     files: [fichier],
     title: devis.numero
   });
 } else {
   pdf.save(devis.numero + ".pdf");
-} 
+}
+
   } catch {
     setMessage("Erreur pendant la création du PDF.");
   }
@@ -719,14 +719,15 @@ if (navigator.canShare?.({ files: [fichier] })) {
               : "Enregistrer"}
           </button>
 
-          <button onClick={imprimer}>
-            📄 PDF / Imprimer
-          </button><button
-  type="button"
-  onClick={partagerPDF}
->
+    
+<button onClick={() => imprimer(false)}>
+  📄 PDF / Imprimer
+</button>
+
+<button onClick={() => imprimer(true)}>
   📤 Envoyer le devis
 </button>
+
 <button
   type="button"
   disabled={!devis.telephone.trim()}
@@ -736,9 +737,7 @@ if (navigator.canShare?.({ files: [fichier] })) {
 >
   📞 Appeler le client
 </button>
-  <button onClick={() => imprimer(true)}>
-  📤 Partager le PDF
-</button>      </div>
+          </div>
 
         <p className="message">{message}</p>
 
