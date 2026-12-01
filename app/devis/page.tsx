@@ -618,8 +618,20 @@ export default function Page() {
       );
     }
 
-    pdf.save(devis.numero + ".pdf");
-    setMessage("PDF téléchargé !");
+   const fichier = new File(
+  [pdf.output("blob")],
+  devis.numero + ".pdf",
+  { type: "application/pdf" }
+);
+
+if (navigator.canShare?.({ files: [fichier] })) {
+  await navigator.share({
+    files: [fichier],
+    title: devis.numero
+  });
+} else {
+  pdf.save(devis.numero + ".pdf");
+} 
   } catch {
     setMessage("Erreur pendant la création du PDF.");
   }
