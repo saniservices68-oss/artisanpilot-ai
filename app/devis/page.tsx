@@ -721,7 +721,12 @@ if (navigator.canShare?.({ files: [fichier] })) {
 
           <button onClick={imprimer}>
             📄 PDF / Imprimer
-          </button>
+          </button><button
+  type="button"
+  onClick={partagerPDF}
+>
+  📤 Envoyer le devis
+</button>
 <button
   type="button"
   disabled={!devis.telephone.trim()}
@@ -731,7 +736,9 @@ if (navigator.canShare?.({ files: [fichier] })) {
 >
   📞 Appeler le client
 </button>
-        </div>
+  <button onClick={() => imprimer(true)}>
+  📤 Partager le PDF
+</button>      </div>
 
         <p className="message">{message}</p>
 
