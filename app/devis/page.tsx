@@ -710,7 +710,15 @@ export default function Page() {
           <button onClick={imprimer}>
             📄 PDF / Imprimer
           </button>
-
+<button
+  type="button"
+  disabled={!devis.telephone.trim()}
+  onClick={() => {
+    window.location.href = `tel:${devis.telephone.replace(/\s/g, "")}`;
+  }}
+>
+  📞 Appeler le client
+</button>
         </div>
 
         <p className="message">{message}</p>
