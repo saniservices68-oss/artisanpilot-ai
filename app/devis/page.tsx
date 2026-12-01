@@ -647,7 +647,25 @@ if (partager && navigator.canShare?.({ files: [fichier] })) {
     ["validite", "Validité"],
     ["paiement", "Paiement"]
   ] as const;
+function transformerEnFacture() {
+  sessionStorage.setItem(
+    "devis-vers-facture",
+    JSON.stringify({
+      entreprise: entreprise.nom,
+      adresseEntreprise: entreprise.adresse,
+      siret: entreprise.siret,
+      tvaIntracom: entreprise.tva,
+      client: devis.client,
+      adresseClient: devis.adresse,
+      lignes: devis.lignes,
+      tva: devis.tva,
+      paiement: devis.paiement,
+      logo: entreprise.logo
+    })
+  );
 
+  window.location.href = "/factures";
+}
   const champsEntreprise = [
     ["nom", "Nom de l'entreprise"],
     ["adresse", "Adresse complète"],
