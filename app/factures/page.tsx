@@ -67,6 +67,37 @@ export default function Factures() {
         localStorage.getItem("artisan-factures-v2") || "[]"
       );
       setArchives(liste);
+      const transfert = sessionStorage.getItem(
+        "devis-vers-facture"
+      );
+
+      if (transfert) {
+        const d = JSON.parse(transfert);
+
+        const max = Math.max(
+          0,
+          ...liste.map((x: Facture) =>
+            Number(x.numero.split("-").pop()) || 0
+          )
+        );
+
+        setF({
+          ...nouvelle(max + 1),
+          ...d,
+          numero: nouvelle(max + 1).numero,
+          date: jour(),
+          echeance: jour(),
+        });
+
+        sessionStorage.removeItem(
+          "devis-vers-facture"
+        );
+
+        setPret(true);
+        return;
+      }
+
+
 
       const brouillon = localStorage.getItem(
         "artisan-facture-brouillon-v2"
