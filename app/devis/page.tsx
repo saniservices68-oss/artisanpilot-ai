@@ -704,7 +704,19 @@ const champsEntreprise = [
 
         <h2>Création de devis</h2>
 
-        <div className="actions">
+  <button
+  onClick={() => {
+    window.location.href = "/abonnement";
+  }}
+  style={{
+    background: "#facc15",
+    color: "#000",
+    fontWeight: "bold",
+    marginBottom: "15px"
+  }}
+>
+  💳 Mon abonnement
+</button>      <div className="actions">
 
           <button onClick={() =>
             setParametres(!parametres)
