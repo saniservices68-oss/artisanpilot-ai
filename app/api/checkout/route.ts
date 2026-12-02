@@ -19,13 +19,14 @@ export async function POST() {
       success_url:
         "https://artisanpilot-ai.vercel.app/devis?success=true",
       cancel_url:
-        "https://artisanpilot-ai.vercel.app/devis",
+        "https://artisanpilot-ai.vercel.app/abonnement",
     });
 
     return NextResponse.json({
       url: session.url,
     });
   } catch (error) {
+    console.error(error);
     return NextResponse.json(
       { error: "Erreur Stripe" },
       { status: 500 }
