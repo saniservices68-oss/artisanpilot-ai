@@ -1,7 +1,12 @@
-
 "use client";
 
 import { useState } from "react";
+import { createClient } from "@supabase/supabase-js";
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
 
 export default function Abonnement() {
   const [chargement, setChargement] = useState(false);
@@ -10,8 +15,19 @@ export default function Abonnement() {
     setChargement(true);
 
     try {
+      const { data: { session } } =
+        await supabase.auth.getSession();
+
+      if (!session) {
+        window.location.href = "/login";
+        return;
+      }
+
       const res = await fetch("/api/checkout", {
         method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
       });
 
       const data = await res.json();
@@ -19,7 +35,7 @@ export default function Abonnement() {
       if (res.ok && data.url) {
         window.location.href = data.url;
       } else {
-        alert("Erreur Stripe");
+        alert(data.error || "Erreur Stripe");
       }
     } catch {
       alert("Impossible de lancer le paiement");
@@ -32,6 +48,8 @@ export default function Abonnement() {
     <div style={{ padding: 30, textAlign: "center" }}>
       <h1>ArtisanPilot AI</h1>
       <h2>Abonnement PRO</h2>
+
+      <h2>19,90 € / mois</h2>
 
       <p>Devis, factures et commande vocale.</p>
 
