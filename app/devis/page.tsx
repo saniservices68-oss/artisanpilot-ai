@@ -84,7 +84,23 @@ export default function Page() {
   const [chargement, setChargement] = useState(true);
   const [enCours, setEnCours] = useState(false);
   const [parametres, setParametres] = useState(false);
+const [pro, setPro] = useState(false);
 
+async function verifierAbonnement(uid: string) {
+  const { data, error } = await supabase
+    .from("subscriptions")
+    .select("status")
+    .eq("user_id", uid)
+    .in("status", ["active", "trialing"])
+    .limit(1);
+
+  if (error) {
+    setMessage("Impossible de vérifier l'abonnement.");
+    return;
+  }
+
+  setPro(!!data?.length);
+}
   const ht = devis.lignes.reduce(
     (total, l) => total + l.quantite * l.prix, 0
   );
@@ -142,7 +158,8 @@ export default function Page() {
         );
       }
 
-      await charger(uid);
+      await verifierAbonnement(uid);
+await charger(uid);
       setChargement(false);
     }
 
@@ -703,6 +720,12 @@ const champsEntreprise = [
         </div>
 
         <h2>Création de devis</h2>
+
+<p style={{ fontWeight: "bold" }}>
+  {pro
+    ? "🟢 Abonnement PRO actif"
+    : "🔴 Aucun abonnement actif"}
+</p>
 
   <button
   onClick={() => {
