@@ -4,7 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 
 export async function POST(req: Request) {
   const stripe = new Stripe(
-    process.env.STRIPE_SECRET_KEY!
+    process.env.SUPABASE_SECRET_KEY!
   );
 
   const supabase = createClient(
